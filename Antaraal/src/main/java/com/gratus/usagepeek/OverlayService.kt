@@ -54,6 +54,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap     // NEW
 import java.util.concurrent.TimeUnit
 import com.gratus.antaraal.R
+import com.gratus.antaraal.util.ScreenUsageHelper
 
 
 class OverlayService : Service() {
@@ -252,31 +253,25 @@ class OverlayService : Service() {
         }
 // ---------- end Place 2 ----------
 
-        // ---------- OverlayService: seed usageTotals from today's DB totals (paste after Place 2 block in onCreate) ----------
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        serviceScope.launch(Dispatchers.IO) {
             try {
+                val usageStats = getSystemService(UsageStatsManager::class.java)
+                if (usageStats != null) {
+                    ScreenUsageHelper.syncUsageHistory(this@OverlayService, usageStats, dao)
+                }
+
                 val today = DATE_FMT.format(java.util.Date(System.currentTimeMillis()))
-                val totals = dao.totalsForDate(today)   // new DAO call
+                val totals = dao.totalsForDate(today)
                 for (row in totals) {
-                    // dao stores seconds as Int; keep same units (seconds)
                     usageTotals[row.packageName] = row.seconds.toLong()
                 }
-                // optional: checkpoint to ensure DB is stable (not strictly required)
+
                 dao.checkpointDb(androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)"))
             } catch (e: Exception) {
-                android.util.Log.e("OverlayService", "failed to seed usageTotals", e)
+                Log.e("OverlayService", "Failed to sync usage history on start", e)
             }
+            startTimerLoop()
         }
-// ---------- end seed snippet ----------
-
-
-        // wait for seed to complete before starting loop (optional)
-        runBlocking {
-            val today = DATE_FMT.format(java.util.Date(System.currentTimeMillis()))
-            val totals = dao.totalsForDate(today)
-            for (row in totals) usageTotals[row.packageName] = row.seconds.toLong()
-        }
-        startTimerLoop()
 
 
         // ---------- 3) drag handling --------------

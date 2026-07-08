@@ -1,5 +1,6 @@
 /build
 /keystore-release.jks
 google-services.json
-/release/
+/release/baselineProfiles
 /src/main/res/values/ad_ids.xml
+*.json

@@ -52,6 +52,8 @@ class AppUsageViewModel(
     private val skipInit: Boolean = false
 ): ViewModel() {
 
+    private val dao = com.gratus.usagepeek.data.UsageDb.get(context).dao()
+ 
     val modelProducer = CartesianChartModelProducer()
 
     private val _appUsageStats = mutableStateOf<List<AppUsageStats>>(emptyList())
@@ -164,6 +166,9 @@ class AppUsageViewModel(
     private suspend fun loadInitialData() {
         withContext(Dispatchers.IO) {
             try {
+                if (usageStatsManager != null) {
+                    ScreenUsageHelper.syncUsageHistory(context, usageStatsManager, dao)
+                }
                 loadChartDataSync()
                 filterAndSortDataSync()
             } catch (_: Exception) {
@@ -206,6 +211,10 @@ class AppUsageViewModel(
                 }
             }
         }
+        val hasPrevious = hasUsageForOffset(_timeOffset.intValue - 1)
+        withContext(Dispatchers.Main) {
+            _canGoPrevious.value = hasPrevious
+        }
     }
 
     private fun formatWeeklyTitle(): String {
@@ -240,39 +249,40 @@ class AppUsageViewModel(
         }
     }
 
-    private fun generateWeeklyData(): List<WeeklyUsageData> {
+    private suspend fun generateWeeklyData(): List<WeeklyUsageData> {
         val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
+        val DATE_FMT = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val result = mutableListOf<WeeklyUsageData>()
         val now = System.currentTimeMillis()
-
+ 
         for (i in 0..6) {
             val cal = Calendar.getInstance()
             cal.firstDayOfWeek = Calendar.MONDAY
             cal.add(Calendar.WEEK_OF_YEAR, _timeOffset.intValue)
             cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
             cal.add(Calendar.DAY_OF_YEAR, i)
-
+ 
             cal.set(Calendar.HOUR_OF_DAY, 0)
             cal.set(Calendar.MINUTE, 0)
             cal.set(Calendar.SECOND, 0)
             cal.set(Calendar.MILLISECOND, 0)
-
+ 
             val startMillis = cal.timeInMillis
             val dayLabel = dayFormat.format(cal.time)
-
+ 
             cal.set(Calendar.HOUR_OF_DAY, 23)
             cal.set(Calendar.MINUTE, 59)
             cal.set(Calendar.SECOND, 59)
             cal.set(Calendar.MILLISECOND, 999)
-
+ 
             val endMillis = minOf(cal.timeInMillis, now)
-
-            val totalUsageMs = if (endMillis > startMillis && usageStatsManager != null) {
-                ScreenUsageHelper.calculateUsage(context, usageStatsManager, startMillis, endMillis)
-                    .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
-                    .values.sum()
-            } else 0L
-
+            val dateStr = DATE_FMT.format(java.util.Date(startMillis))
+ 
+            val usageMap = getUsageForDate(dateStr, startMillis, endMillis)
+            val totalUsageMs = usageMap
+                .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
+                .values.sum()
+ 
             result.add(
                 WeeklyUsageData(
                     dayOfWeek = dayLabel,
@@ -280,10 +290,6 @@ class AppUsageViewModel(
                     timestamp = startMillis
                 )
             )
-        }
-        
-        viewModelScope.launch {
-            _canGoPrevious.value = _timeOffset.intValue > -13
         }
         return result
     }
@@ -297,9 +303,7 @@ class AppUsageViewModel(
     private suspend fun filterAndSortDataSync() {
         val (startTime, endTime) = calculateTimeRange()
         
-        val rawMap = if (usageStatsManager != null) {
-            ScreenUsageHelper.calculateUsage(context, usageStatsManager, startTime, endTime)
-        } else emptyMap()
+        val rawMap = getUsageForRange(startTime, endTime)
         
         val stats = processUsageMap(rawMap)
         
@@ -345,6 +349,81 @@ class AppUsageViewModel(
                     null
                 }
             }
+    }
+
+    private suspend fun getUsageForDate(dateStr: String, startMillis: Long, endMillis: Long): Map<String, Long> {
+        val dbRecords = dao.totalsForDate(dateStr)
+        if (dbRecords.isNotEmpty()) {
+            return dbRecords.associate { it.packageName to it.seconds * 1000L }
+        }
+        if (usageStatsManager == null) return emptyMap()
+        return ScreenUsageHelper.calculateUsage(context, usageStatsManager, startMillis, endMillis)
+    }
+
+    private suspend fun getUsageForRange(startTime: Long, endTime: Long): Map<String, Long> {
+        val DATE_FMT = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        if (endTime - startTime <= 24 * 3600_000L + 1000L) {
+            val dateStr = DATE_FMT.format(java.util.Date(startTime))
+            return getUsageForDate(dateStr, startTime, endTime)
+        }
+        val aggregated = mutableMapOf<String, Long>()
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = startTime
+        while (cal.timeInMillis < endTime) {
+            val dayStart = cal.timeInMillis
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            val dayEnd = minOf(cal.timeInMillis, endTime)
+            val dateStr = DATE_FMT.format(java.util.Date(dayStart))
+            val usageForDay = getUsageForDate(dateStr, dayStart, dayEnd)
+            for ((pkg, ms) in usageForDay) {
+                aggregated[pkg] = aggregated.getOrDefault(pkg, 0L) + ms
+            }
+            cal.timeInMillis = dayStart
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return aggregated
+    }
+
+    private suspend fun hasUsageForOffset(offset: Int): Boolean {
+        val cal = Calendar.getInstance()
+        val start: Long
+        val end: Long
+        val now = System.currentTimeMillis()
+        if (selectedRange == UsageRange.TODAY) {
+            cal.add(Calendar.DAY_OF_YEAR, offset)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            start = cal.timeInMillis
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            end = minOf(cal.timeInMillis, now)
+        } else {
+            cal.firstDayOfWeek = Calendar.MONDAY
+            cal.add(Calendar.WEEK_OF_YEAR, offset)
+            cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            start = cal.timeInMillis
+            cal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            end = minOf(cal.timeInMillis, now)
+        }
+        if (end <= start) return false
+        val usage = getUsageForRange(start, end)
+            .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
+        return usage.values.any { it > 0 }
     }
 
     private fun calculateTimeRange(): Pair<Long, Long> {

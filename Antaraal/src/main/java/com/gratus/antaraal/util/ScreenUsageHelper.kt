@@ -7,6 +7,9 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import java.util.Calendar
+import com.gratus.usagepeek.data.UsageDao
+import com.gratus.usagepeek.data.AppEntity
+import com.gratus.usagepeek.data.DailyTotalEntity
 
 
 object ScreenUsageHelper {
@@ -247,6 +250,64 @@ object ScreenUsageHelper {
             buckets[hourIndex] += (durationMs / 3600_000f) 
 
             currentStart = segmentEnd
+        }
+    }
+
+    suspend fun syncUsageHistory(context: Context, usageStatsManager: UsageStatsManager, dao: UsageDao) {
+        val DATE_FMT = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val now = System.currentTimeMillis()
+        
+        for (i in 0..7) {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, -i)
+            
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val start = cal.timeInMillis
+            
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            val end = minOf(cal.timeInMillis, now)
+            
+            if (end <= start) continue
+            
+            val dateStr = DATE_FMT.format(java.util.Date(start))
+            
+            try {
+                val systemUsageMap = calculateUsage(context, usageStatsManager, start, end)
+                val dbTotals = dao.totalsForDate(dateStr).associateBy { it.packageName }
+                
+                for ((pkg, sysMs) in systemUsageMap) {
+                    val sysSec = (sysMs / 1000).toInt()
+                    if (sysSec <= 0) continue
+                    
+                    val dbRow = dbTotals[pkg]
+                    dao.ensureAppRow(AppEntity(pkg, pkg))
+                    if (dbRow != null) {
+                        if (sysSec > dbRow.seconds) {
+                            dao.updateSeconds(pkg, dateStr, sysSec)
+                        }
+                    } else {
+                        dao.insertDaily(
+                            DailyTotalEntity(
+                                packageName = pkg,
+                                date = dateStr,
+                                seconds = sysSec,
+                                openCount = 1,
+                                minSession = sysSec,
+                                maxSession = sysSec,
+                                avgSession = sysSec.toFloat()
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ScreenUsageHelper", "Error syncing usage for date $dateStr", e)
+            }
         }
     }
 }

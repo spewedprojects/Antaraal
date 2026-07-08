@@ -51,6 +51,10 @@ interface UsageDao {
     suspend fun totalsForDate(date: String): List<DailyTotalEntity>
 // ---------- end DAO snippet ----------
 
+    @Query("UPDATE daily_totals SET seconds = :seconds WHERE packageName = :pkg AND date = :date")
+    suspend fun updateSeconds(pkg: String, date: String, seconds: Int)
+
+
 
     @Transaction
     suspend fun upsertDaily(pkg: String, date: String, delta: Int) {
