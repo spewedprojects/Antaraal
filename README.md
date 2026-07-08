@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="Antarāl/src/main/ic_launcher-playstore.png" width="200" />
+  <img src="Antarāl/src/main/ic_launcher-playstore.png" width="200"  alt="GH-HeaderIcon"/>
 
   <h1>Antarāl x UsagePeek</h1>
 
@@ -21,25 +21,34 @@ that stores app usage data which the user can export to perform any analysis the
 
 ## Screenshots
 
-<p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/01.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/02.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/03.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/04.png' width='25%'>
-</p>
+<!-- First row: 4 columns -->
+<table>
+  <tr>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04.png" width="100%"></td>
+  </tr>
+</table>
 
-<p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/07.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/05.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/06.png' width='25%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/08.png' width='25%'>
-</p>
+<!-- Second row: 4 columns -->
+<table>
+  <tr>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/06.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/08.png" width="100%"></td>
+  </tr>
+</table>
 
-<p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/09.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/10.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/11.png' width='30%'>
-</p>
+<!-- Third row: 3 columns -->
+<table>
+  <tr>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/09.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/10.png" width="100%"></td>
+    <td><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/11.png" width="100%"></td>
+  </tr>
+</table>
 
 ---
 
