@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import com.gratus.antaraal.R
 
 @Stable
 data class AppUsageStats(
@@ -36,6 +37,12 @@ data class WeeklyUsageData(
 enum class UsageRange { TODAY, LAST_7_DAYS }
 enum class UsageSortOrder { TIME_DESC, NAME_ASC }
 
+sealed class ChartDataState {
+    object Loading : ChartDataState()
+    data class Daily(val data: List<WeeklyUsageData>, val title: String) : ChartDataState()
+    data class Hourly(val data: List<Float>, val title: String) : ChartDataState()
+}
+
 class AppUsageViewModel(
     private val context: android.content.Context,
     private val usageStatsManager: UsageStatsManager?,
@@ -50,10 +57,10 @@ class AppUsageViewModel(
     private val _appUsageStats = mutableStateOf<List<AppUsageStats>>(emptyList())
     val appUsageStats: State<List<AppUsageStats>> = _appUsageStats
 
-    private val _weeklyData = mutableStateOf<List<WeeklyUsageData>>(emptyList())
-    val weeklyData: State<List<WeeklyUsageData>> = _weeklyData
+    private val _chartDataState = mutableStateOf<ChartDataState>(ChartDataState.Loading)
+    val chartDataState: State<ChartDataState> = _chartDataState
 
-    private val _totalUsage = mutableLongStateOf(1L) // Optimization: primitive state
+    private val _totalUsage = mutableLongStateOf(1L)
     val totalUsage: State<Long> = _totalUsage
 
     private val _isLoading = mutableStateOf(false)
@@ -64,8 +71,9 @@ class AppUsageViewModel(
 
     private val _selectedDayTimestamp = mutableStateOf<Long?>(null)
 
-    private val _weekOffset = mutableIntStateOf(0) // Optimization: primitive state
-    val weekOffset: State<Int> = _weekOffset
+    // Offset means days if TODAY, calendar weeks if LAST_7_DAYS
+    private val _timeOffset = mutableIntStateOf(0) 
+    val timeOffset: State<Int> = _timeOffset
 
     private val _selectedDayIndex = mutableStateOf<Int?>(null)
     val selectedDayIndex: State<Int?> = _selectedDayIndex
@@ -79,7 +87,6 @@ class AppUsageViewModel(
     var selectedSort by mutableStateOf(UsageSortOrder.TIME_DESC)
         private set
 
-    private var allAppStats: List<AppUsageStats> = emptyList()
     private var isInitialized = false
 
     init {
@@ -95,17 +102,19 @@ class AppUsageViewModel(
     }
 
     fun setDummyData(stats: List<AppUsageStats>, weekly: List<WeeklyUsageData>, total: Long) {
-        allAppStats = stats
         _appUsageStats.value = stats
-        _weeklyData.value = weekly
-        _totalUsage.value = total
+        _chartDataState.value = ChartDataState.Daily(weekly, "This Week")
+        _totalUsage.longValue = total
         _isLoading.value = false
     }
 
     fun setRange(range: UsageRange) {
         selectedRange = range
+        _timeOffset.intValue = 0
         _isShowingAllApps.value = false
         _selectedDayIndex.value = null
+        _selectedDayTimestamp.value = null
+        loadChartData()
         filterAndSortData()
     }
 
@@ -119,10 +128,10 @@ class AppUsageViewModel(
         _isShowingAllApps.value = true
     }
 
-    fun selectDayByIndex(index: Int, weeklyData: List<WeeklyUsageData>) {
-        if (index in weeklyData.indices) {
+    fun selectDayByIndex(index: Int, timestamp: Long) {
+        if (selectedRange == UsageRange.LAST_7_DAYS) {
             _selectedDayIndex.value = index
-            _selectedDayTimestamp.value = weeklyData[index].timestamp
+            _selectedDayTimestamp.value = timestamp
             _isShowingAllApps.value = false
             filterAndSortData()
         }
@@ -134,40 +143,29 @@ class AppUsageViewModel(
         filterAndSortData()
     }
 
-    fun previousWeek() {
-        _weekOffset.intValue -= 1
-        loadWeekData()
+    fun previousTime() {
+        _timeOffset.intValue -= 1
+        _selectedDayIndex.value = null
+        _selectedDayTimestamp.value = null
+        loadChartData()
+        filterAndSortData()
     }
 
-    fun nextWeek() {
-        if (_weekOffset.intValue < 0) {
-            _weekOffset.intValue += 1
-            loadWeekData()
+    fun nextTime() {
+        if (_timeOffset.intValue < 0) {
+            _timeOffset.intValue += 1
+            _selectedDayIndex.value = null
+            _selectedDayTimestamp.value = null
+            loadChartData()
+            filterAndSortData()
         }
     }
 
     private suspend fun loadInitialData() {
         withContext(Dispatchers.IO) {
             try {
-                val cal = Calendar.getInstance().apply {
-                    add(Calendar.DAY_OF_YEAR, -6)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val startTime = cal.timeInMillis
-                val endTime = System.currentTimeMillis()
-
-                val rawMap = if (usageStatsManager != null) {
-                    ScreenUsageHelper.calculateUsage(context, usageStatsManager, startTime, endTime)
-                } else {
-                    emptyMap()
-                }
-                allAppStats = processUsageMap(rawMap)
-
-                loadWeekData()
-                filterAndSortData()
+                loadChartDataSync()
+                filterAndSortDataSync()
             } catch (_: Exception) {
             } finally {
                 withContext(Dispatchers.Main) {
@@ -177,52 +175,142 @@ class AppUsageViewModel(
         }
     }
 
-    private fun loadWeekData() {
+    private fun loadChartData() {
         viewModelScope.launch(Dispatchers.IO) {
-            val weeklyData = generateWeeklyData()
-            withContext(Dispatchers.Main) {
-                _weeklyData.value = weeklyData
+            loadChartDataSync()
+        }
+    }
 
+    private suspend fun loadChartDataSync() {
+        if (selectedRange == UsageRange.LAST_7_DAYS) {
+            val weeklyData = generateWeeklyData()
+            val title = formatWeeklyTitle()
+            withContext(Dispatchers.Main) {
+                _chartDataState.value = ChartDataState.Daily(weeklyData, title)
                 if (weeklyData.any { it.totalUsageHours > 0 }) {
                     modelProducer.runTransaction {
-                        columnSeries {
-                            series(weeklyData.map { (it.totalUsageHours * 60).toLong() })
-                        }
+                        columnSeries { series(weeklyData.map { (it.totalUsageHours * 60).toLong() }) }
+                    }
+                }
+            }
+        } else {
+            val (dayStart, dayEnd) = calculateTimeRange()
+            val hourlyBuckets = generateHourlyData(dayStart, dayEnd)
+            val title = formatDailyTitle(dayStart)
+            withContext(Dispatchers.Main) {
+                _chartDataState.value = ChartDataState.Hourly(hourlyBuckets, title)
+                if (hourlyBuckets.any { it > 0 }) {
+                    modelProducer.runTransaction {
+                        columnSeries { series(hourlyBuckets.map { (it * 60).toLong() }) }
                     }
                 }
             }
         }
     }
 
+    private fun formatWeeklyTitle(): String {
+        val cal = Calendar.getInstance()
+        cal.firstDayOfWeek = Calendar.MONDAY
+        cal.add(Calendar.WEEK_OF_YEAR, _timeOffset.intValue)
+        cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+        val startFormat = SimpleDateFormat("MMM d", Locale.getDefault()).format(cal.time)
+        cal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+        val endFormat = SimpleDateFormat("MMM d", Locale.getDefault()).format(cal.time)
+        return "$startFormat - $endFormat"
+    }
+
+    private fun formatDailyTitle(timestamp: Long): String {
+        if (_timeOffset.intValue == 0) return context.getString(R.string.today)
+        return SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(timestamp)
+    }
+
+    private fun generateHourlyData(dayStart: Long, dayEnd: Long): List<Float> {
+        return if (usageStatsManager != null) {
+            val mindfulApps = MindfulLaunchManager.getMindfulApps().toSet()
+            ScreenUsageHelper.fetchHourlyScreenTime(
+                usageStatsManager, 
+                dayStart, 
+                dayEnd, 
+                targetPackage = null,
+                mindfulApps = mindfulApps,
+                myPackageName = packageName
+            ).toList()
+        } else {
+            List(24) { 0f }
+        }
+    }
+
+    private fun generateWeeklyData(): List<WeeklyUsageData> {
+        val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
+        val result = mutableListOf<WeeklyUsageData>()
+        val now = System.currentTimeMillis()
+
+        for (i in 0..6) {
+            val cal = Calendar.getInstance()
+            cal.firstDayOfWeek = Calendar.MONDAY
+            cal.add(Calendar.WEEK_OF_YEAR, _timeOffset.intValue)
+            cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            cal.add(Calendar.DAY_OF_YEAR, i)
+
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+
+            val startMillis = cal.timeInMillis
+            val dayLabel = dayFormat.format(cal.time)
+
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+
+            val endMillis = minOf(cal.timeInMillis, now)
+
+            val totalUsageMs = if (endMillis > startMillis && usageStatsManager != null) {
+                ScreenUsageHelper.calculateUsage(context, usageStatsManager, startMillis, endMillis)
+                    .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
+                    .values.sum()
+            } else 0L
+
+            result.add(
+                WeeklyUsageData(
+                    dayOfWeek = dayLabel,
+                    totalUsageHours = totalUsageMs / 3600000f,
+                    timestamp = startMillis
+                )
+            )
+        }
+        
+        viewModelScope.launch {
+            _canGoPrevious.value = _timeOffset.intValue > -13
+        }
+        return result
+    }
+
     private fun filterAndSortData() {
         viewModelScope.launch(Dispatchers.IO) {
-            val (startTime, endTime) = calculateTimeRange()
+            filterAndSortDataSync()
+        }
+    }
 
-            val stats =
-                if (_selectedDayTimestamp.value != null || selectedRange == UsageRange.TODAY) {
-                    val rawMap = if (usageStatsManager != null) {
-                        ScreenUsageHelper.calculateUsage(
-                            context, usageStatsManager,
-                            startTime,
-                            endTime
-                        )
-                    } else {
-                        emptyMap()
-                    }
-                    processUsageMap(rawMap)
-                } else {
-                    allAppStats
-                }
+    private suspend fun filterAndSortDataSync() {
+        val (startTime, endTime) = calculateTimeRange()
+        
+        val rawMap = if (usageStatsManager != null) {
+            ScreenUsageHelper.calculateUsage(context, usageStatsManager, startTime, endTime)
+        } else emptyMap()
+        
+        val stats = processUsageMap(rawMap)
+        
+        val sortedStats = when (selectedSort) {
+            UsageSortOrder.TIME_DESC -> stats.sortedByDescending { it.totalTime }
+            UsageSortOrder.NAME_ASC -> stats.sortedBy { it.label }
+        }
 
-            val sortedStats = when (selectedSort) {
-                UsageSortOrder.TIME_DESC -> stats.sortedByDescending { it.totalTime }
-                UsageSortOrder.NAME_ASC -> stats.sortedBy { it.label }
-            }
-
-            withContext(Dispatchers.Main) {
-                _totalUsage.longValue = sortedStats.sumOf { it.totalTime }.coerceAtLeast(1L)
-                _appUsageStats.value = sortedStats
-            }
+        withContext(Dispatchers.Main) {
+            _totalUsage.longValue = sortedStats.sumOf { it.totalTime }.coerceAtLeast(1L)
+            _appUsageStats.value = sortedStats
         }
     }
 
@@ -275,115 +363,39 @@ class AppUsageViewModel(
                 cal.set(Calendar.MINUTE, 59)
                 cal.set(Calendar.SECOND, 59)
                 cal.set(Calendar.MILLISECOND, 999)
-                start to cal.timeInMillis
+                start to minOf(cal.timeInMillis, now)
             }
-
             selectedRange == UsageRange.TODAY -> {
+                cal.add(Calendar.DAY_OF_YEAR, _timeOffset.intValue)
                 cal.set(Calendar.HOUR_OF_DAY, 0)
                 cal.set(Calendar.MINUTE, 0)
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
-                cal.timeInMillis to now
+                val start = cal.timeInMillis
+                
+                cal.set(Calendar.HOUR_OF_DAY, 23)
+                cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 59)
+                cal.set(Calendar.MILLISECOND, 999)
+                start to minOf(cal.timeInMillis, now)
             }
-
             else -> {
-                cal.add(Calendar.DAY_OF_YEAR, -6)
+                cal.firstDayOfWeek = Calendar.MONDAY
+                cal.add(Calendar.WEEK_OF_YEAR, _timeOffset.intValue)
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
                 cal.set(Calendar.HOUR_OF_DAY, 0)
                 cal.set(Calendar.MINUTE, 0)
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
-                cal.timeInMillis to now
+                val start = cal.timeInMillis
+
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                cal.set(Calendar.HOUR_OF_DAY, 23)
+                cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 59)
+                cal.set(Calendar.MILLISECOND, 999)
+                start to minOf(cal.timeInMillis, now)
             }
-        }
-    }
-
-    private fun generateWeeklyData(): List<WeeklyUsageData> {
-        val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
-        val result = mutableListOf<WeeklyUsageData>()
-
-        val now = System.currentTimeMillis()
-
-        repeat(7) { i ->
-            val cal = Calendar.getInstance()
-            val daysAgo = (_weekOffset.intValue - 1) * 7 + i + 1
-            cal.add(Calendar.DAY_OF_YEAR, daysAgo)
-
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-
-            val startMillis = cal.timeInMillis
-            val dayLabel = dayFormat.format(cal.time)
-
-            cal.set(Calendar.HOUR_OF_DAY, 23)
-            cal.set(Calendar.MINUTE, 59)
-            cal.set(Calendar.SECOND, 59)
-            cal.set(Calendar.MILLISECOND, 999)
-
-            val endMillis = minOf(cal.timeInMillis, now)
-
-            val totalUsageMs = if (endMillis > startMillis && usageStatsManager != null) {
-                ScreenUsageHelper.calculateUsage(
-                    context, usageStatsManager,
-                    startMillis,
-                    endMillis
-                )
-                    .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }.values.sum()
-            } else 0L
-
-            result.add(
-                WeeklyUsageData(
-                    dayOfWeek = dayLabel,
-                    totalUsageHours = totalUsageMs / 3600000f,
-                    timestamp = startMillis
-                )
-            )
-        }
-        checkPreviousWeekData()
-        return result
-    }
-
-    private fun checkPreviousWeekData() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val calendar = Calendar.getInstance()
-            val daysToSubtract = (_weekOffset.intValue - 1) * 7
-            calendar.add(Calendar.DAY_OF_YEAR, daysToSubtract)
-
-            val maxWeeksBack = 13
-            if (_weekOffset.intValue <= -maxWeeksBack) {
-                withContext(Dispatchers.Main) { _canGoPrevious.value = false }
-                return@launch
-            }
-
-            var hasData = false
-            for (i in 0 until 7) {
-                val start = calendar.clone() as Calendar
-                start.set(Calendar.HOUR_OF_DAY, 0)
-                start.set(Calendar.MINUTE, 0)
-                start.set(Calendar.SECOND, 0)
-                start.set(Calendar.MILLISECOND, 0)
-
-                val end = start.clone() as Calendar
-                end.set(Calendar.HOUR_OF_DAY, 23)
-                end.set(Calendar.MINUTE, 59)
-                end.set(Calendar.SECOND, 59)
-                end.set(Calendar.MILLISECOND, 999)
-
-                if (usageStatsManager != null && ScreenUsageHelper.calculateUsage(
-                        context, usageStatsManager,
-                        start.timeInMillis,
-                        end.timeInMillis
-                    )
-                        .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }.values.any { it > 0 }
-                ) {
-                    hasData = true
-                    break
-                }
-                calendar.add(Calendar.DAY_OF_YEAR, -1)
-            }
-
-            withContext(Dispatchers.Main) { _canGoPrevious.value = hasData }
         }
     }
 }

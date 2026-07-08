@@ -49,6 +49,7 @@ internal fun TimeColumnChart(
     columnCollectionSpacing: Dp = 28.dp,
     xValueFormatter: CartesianValueFormatter = CartesianValueFormatter.decimal(),
     yValueFormatter: CartesianValueFormatter = CartesianValueFormatter.decimal(),
+    xItemPlacer: HorizontalAxis.ItemPlacer = HorizontalAxis.ItemPlacer.aligned(spacing = { 1 }),
     animationSpec: AnimationSpec<Float>? = motionScheme.slowEffectsSpec(),
     onColumnClick: ((Int) -> Unit)? = null,
     dataValues: List<Float> = emptyList(),
@@ -83,7 +84,8 @@ internal fun TimeColumnChart(
                 ),
                 bottomAxis = HorizontalAxis.rememberBottom(
                     guideline = rememberLineComponent(Fill.Transparent),
-                    valueFormatter = xValueFormatter
+                    valueFormatter = xValueFormatter,
+                    itemPlacer = xItemPlacer
                 )
             ),
             modelProducer = modelProducer,

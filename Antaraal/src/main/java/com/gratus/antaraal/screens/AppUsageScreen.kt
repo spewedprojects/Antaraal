@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateFormat
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -34,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.gratus.antaraal.util.TimeColumnChart
 import com.gratus.antaraal.R
+import java.util.Locale
 
 
 private fun formatTime(context: android.content.Context, timeInMillis: Long): String {
@@ -63,13 +66,13 @@ fun AppUsageScreen(
     onAppClick: (AppUsageStats) -> Unit
 ) {
     val appUsageStats by viewModel.appUsageStats
-    val weeklyData by viewModel.weeklyData
+    val chartDataState by viewModel.chartDataState
     val maxUsage by viewModel.totalUsage
     val isLoading by viewModel.isLoading
     val range = viewModel.selectedRange
     val isShowingAllApps by viewModel.isShowingAllApps
     val selectedDayIndex by viewModel.selectedDayIndex
-    val weekOffset by viewModel.weekOffset
+    val timeOffset by viewModel.timeOffset
     val canGoPrevious by viewModel.canGoPrevious
 
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -143,17 +146,14 @@ fun AppUsageScreen(
                         viewModel.modelProducer,
                         totalTime = appUsageStats.sumOf { it.totalTime },
                         range = range,
-                        weeklyData = weeklyData,
+                        chartDataState = chartDataState,
                         selectedDayIndex = selectedDayIndex,
-                        onPrevWeek = { viewModel.previousWeek() },
-                        onNextWeek = { viewModel.nextWeek() },
-                        canGoNext = weekOffset < 0,
+                        onPrevTime = { viewModel.previousTime() },
+                        onNextTime = { viewModel.nextTime() },
+                        canGoNext = timeOffset < 0,
                         canGoPrevious = canGoPrevious,
-                        onDaySelected = { index ->
-                            viewModel.selectDayByIndex(
-                                index,
-                                weeklyData
-                            )
+                        onDaySelected = { index, timestamp ->
+                            viewModel.selectDayByIndex(index, timestamp)
                         },
                         onClearSelection = { viewModel.clearDaySelection() }
                     )
@@ -235,16 +235,17 @@ private fun HeroHeader(
     modelProducer: CartesianChartModelProducer,
     totalTime: Long,
     range: UsageRange,
-    weeklyData: List<WeeklyUsageData>,
+    chartDataState: ChartDataState,
     selectedDayIndex: Int?,
-    onPrevWeek: () -> Unit,
-    onNextWeek: () -> Unit,
+    onPrevTime: () -> Unit,
+    onNextTime: () -> Unit,
     canGoNext: Boolean,
     canGoPrevious: Boolean,
-    onDaySelected: (Int) -> Unit,
+    onDaySelected: (Int, Long) -> Unit,
     onClearSelection: () -> Unit
 ) {
     val resources = LocalResources.current
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
 
     Column(
         Modifier.animateContentSize(
@@ -253,12 +254,13 @@ private fun HeroHeader(
     ) {
         Text(
             text = when {
-                selectedDayIndex != null && selectedDayIndex in weeklyData.indices ->
-                    weeklyData[selectedDayIndex].dayOfWeek
-
-                range == UsageRange.TODAY -> stringResource(R.string.today)
-                range == UsageRange.LAST_7_DAYS -> stringResource(R.string.last_7_days)
-                else -> stringResource(R.string.today)
+                selectedDayIndex != null && chartDataState is ChartDataState.Daily -> {
+                    val dailyData = chartDataState.data
+                    if (selectedDayIndex in dailyData.indices) dailyData[selectedDayIndex].dayOfWeek else chartDataState.title
+                }
+                chartDataState is ChartDataState.Daily -> chartDataState.title
+                chartDataState is ChartDataState.Hourly -> chartDataState.title
+                else -> ""
             },
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
@@ -279,7 +281,13 @@ private fun HeroHeader(
 
         Spacer(Modifier.height(16.dp))
 
-        if (weeklyData.isNotEmpty() && weeklyData.any { it.totalUsageHours > 0 }) {
+        val hasData = when (chartDataState) {
+            is ChartDataState.Daily -> chartDataState.data.any { it.totalUsageHours > 0 }
+            is ChartDataState.Hourly -> chartDataState.data.any { it > 0 }
+            else -> false
+        }
+
+        if (hasData) {
             TimeColumnChart(
                 modelProducer,
                 Modifier.padding(horizontal = 16.dp),
@@ -301,16 +309,46 @@ private fun HeroHeader(
                 },
                 xValueFormatter = CartesianValueFormatter { _, value, _ ->
                     val index = value.toInt()
-                    if (index in weeklyData.indices) weeklyData[index].dayOfWeek.take(3) else ""
-                },
-                onColumnClick = { index ->
-                    if (selectedDayIndex == index) {
-                        onClearSelection()
-                    } else {
-                        onDaySelected(index)
+                    when (chartDataState) {
+                        is ChartDataState.Daily -> {
+                            val data = chartDataState.data
+                            if (index in data.indices) data[index].dayOfWeek.take(3) else value.toString()
+                        }
+                        is ChartDataState.Hourly -> {
+                            if (is24Hour) {
+                                String.format(Locale.getDefault(), "%02d:00", index)
+                            } else {
+                                val amPm = if (index < 12) "AM" else "PM"
+                                val hr = if (index % 12 == 0) 12 else index % 12
+                                "$hr $amPm"
+                            }
+                        }
+                        else -> value.toString()
                     }
                 },
-                dataValues = weeklyData.map { it.totalUsageHours * 60 }, // Convert to minutes
+                xItemPlacer = remember(chartDataState) {
+                    when (chartDataState) {
+                        is ChartDataState.Hourly -> HorizontalAxis.ItemPlacer.aligned(spacing = { 6 })
+                        else -> HorizontalAxis.ItemPlacer.aligned(spacing = { 1 })
+                    }
+                },
+                onColumnClick = if (chartDataState is ChartDataState.Daily) {
+                    { index ->
+                        if (selectedDayIndex == index) {
+                            onClearSelection()
+                        } else {
+                            val data = chartDataState.data
+                            if (index in data.indices) {
+                                onDaySelected(index, data[index].timestamp)
+                            }
+                        }
+                    }
+                } else null,
+                dataValues = when (chartDataState) {
+                    is ChartDataState.Daily -> chartDataState.data.map { it.totalUsageHours * 60 }
+                    is ChartDataState.Hourly -> chartDataState.data.map { it * 60 }
+                    else -> emptyList()
+                },
                 selectedColumnIndex = selectedDayIndex
             )
         } else {
@@ -333,22 +371,22 @@ private fun HeroHeader(
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(
-                onClick = onPrevWeek,
+                onClick = onPrevTime,
                 enabled = canGoPrevious
             ) {
                 Icon(
-                    Icons.Filled.ChevronLeft, stringResource(R.string.previous_week),
+                    Icons.Filled.ChevronLeft, stringResource(if (range == UsageRange.LAST_7_DAYS) R.string.previous_week else R.string.previous_day),
                     tint = if (canGoPrevious)
                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                 )
             }
             IconButton(
-                onClick = onNextWeek,
+                onClick = onNextTime,
                 enabled = canGoNext
             ) {
                 Icon(
                     Icons.Filled.ChevronRight,
-                    stringResource(R.string.next_week),
+                    stringResource(if (range == UsageRange.LAST_7_DAYS) R.string.next_week else R.string.next_day),
                     tint = if (canGoNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                 )
             }

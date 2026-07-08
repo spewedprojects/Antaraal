@@ -180,4 +180,73 @@ object ScreenUsageHelper {
 
         return usageEvents
     }
+
+    fun fetchHourlyScreenTime(
+        usageStatsManager: UsageStatsManager,
+        dayStart: Long,
+        dayEnd: Long,
+        targetPackage: String? = null,
+        mindfulApps: Set<String> = emptySet(),
+        myPackageName: String = ""
+    ): FloatArray {
+        val buckets = FloatArray(24)
+        val packageStartTimes = mutableMapOf<String, Long>()
+
+        var usageEvents: UsageEvents
+        val event = UsageEvents.Event()
+
+        runCatching {
+            usageEvents = queryEvents(usageStatsManager, dayStart, dayEnd)
+
+            while (usageEvents.hasNextEvent() && usageEvents.getNextEvent(event)) {
+                val packageName = event.packageName
+                if (packageName == myPackageName || mindfulApps.contains(packageName)) continue
+                if (targetPackage != null && packageName != targetPackage) continue
+
+                val timestamp = event.timeStamp
+
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        packageStartTimes[packageName] = timestamp
+                        if (packageStartTimes.count() == 3) {
+                            val noisyPackage = packageStartTimes.minByOrNull { it.value }
+                            packageStartTimes.remove(noisyPackage!!.key)
+                        }
+                    }
+
+                    UsageEvents.Event.ACTIVITY_PAUSED -> {
+                        packageStartTimes[packageName]?.let { startTime ->
+                            addDurationToBuckets(buckets, dayStart, startTime, timestamp)
+                            packageStartTimes.remove(packageName)
+                        }
+                    }
+                }
+            }
+
+            if (packageStartTimes.isNotEmpty()) {
+                val latestPackage = packageStartTimes.maxByOrNull { it.value }
+                packageStartTimes[latestPackage!!.key]?.let { startTime ->
+                    addDurationToBuckets(buckets, dayStart, startTime, dayEnd)
+                }
+            }
+        }
+
+        return buckets
+    }
+
+    private fun addDurationToBuckets(buckets: FloatArray, dayStart: Long, start: Long, end: Long) {
+        var currentStart = start.coerceAtLeast(dayStart)
+        val currentEnd = end
+
+        while (currentStart < currentEnd) {
+            val hourIndex = ((currentStart - dayStart) / 3600_000L).toInt().coerceIn(0, 23)
+            val nextHourBoundary = dayStart + (hourIndex + 1) * 3600_000L
+            val segmentEnd = minOf(currentEnd, nextHourBoundary)
+
+            val durationMs = segmentEnd - currentStart
+            buckets[hourIndex] += (durationMs / 3600_000f) 
+
+            currentStart = segmentEnd
+        }
+    }
 }
