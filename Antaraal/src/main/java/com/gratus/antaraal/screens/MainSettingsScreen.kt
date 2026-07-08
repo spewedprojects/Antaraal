@@ -45,7 +45,7 @@ fun MainSettingsContent(
     onNavigateToWebsiteBlocklist: () -> Unit
 ) {
     val context = LocalContext.current
-    var enableOverlay by remember { mutableStateOf(prefs.getBoolean("enable_overlay", true)) }
+    var enableOverlay by remember { mutableStateOf(prefs.getBoolean("enable_overlay", false)) }
 
     val isPerAppLanguageSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val topGroupSize = if (isPerAppLanguageSupported) 2 else 1
@@ -65,7 +65,7 @@ fun MainSettingsContent(
         ),
         SettingsMenuActionItem(
             icon = Icons.Rounded.HourglassEmpty,
-            title = stringResource(R.string.mindful_launch),
+            title = stringResource(R.string.mindful_launch_settings),
             subtitle = stringResource(R.string.mindful_launch_subtitle),
             onClick = { onNavigate(SettingsScreenRoute.MindfulLaunch) }
         ),

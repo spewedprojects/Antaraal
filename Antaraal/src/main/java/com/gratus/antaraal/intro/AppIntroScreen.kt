@@ -32,6 +32,9 @@ import com.gratus.antaraal.appintro.AppIntro
 import com.gratus.antaraal.appintro.IntroPage
 import com.gratus.antaraal.routine.Routines
 import com.gratus.antaraal.ui.AntaraalTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 import com.gratus.antaraal.util.hasUsageStatsPermission
 import com.gratus.antaraal.util.isAccessibilityServiceEnabledForBlocker
@@ -67,6 +70,23 @@ fun AppIntroScreen() {
     ) { _ ->
     }
 
+    var resumeCount by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeCount++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Read resumeCount here to force recomposition of AppIntroScreen and the pages list on resume
+    val currentResumeCount = resumeCount
+
     val onFinishCallback = {
         prefs.edit { putBoolean("first_run", false) }
 
@@ -75,6 +95,7 @@ fun AppIntroScreen() {
 
     var showAccessibilityDialog by remember { mutableStateOf(false) }
     var showUsageDialog by remember { mutableStateOf(false) }
+    var overlayPrompted by remember { mutableStateOf(false) }
 
     val pages = listOfNotNull(
         // 1. Welcome Slide
@@ -178,7 +199,8 @@ fun AppIntroScreen() {
             backgroundColor = Color(0xFF8968D5),
             contentColor = Color.White,
             onNext = {
-                if (!Settings.canDrawOverlays(context)) {
+                if (!Settings.canDrawOverlays(context) && !overlayPrompted) {
+                    overlayPrompted = true
                     val intent = Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:${context.packageName}")

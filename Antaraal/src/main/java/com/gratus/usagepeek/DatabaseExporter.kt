@@ -42,7 +42,7 @@ object DatabaseExporter {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 UsageDb.get(context).dao().checkpointDb(
-                    androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)")
+                    androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(TRUNCATE)")
                 )
             } catch (e: Exception) {
                 // ignore

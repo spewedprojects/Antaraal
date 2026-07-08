@@ -25,7 +25,7 @@ class DailySummaryWorker(
 
     override fun doWork(): Result {
         if (!isPrefsInitialized) {
-            prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+            prefs = context.createDeviceProtectedStorageContext().getSharedPreferences("prefs", Context.MODE_PRIVATE)
         }
 
         if (!prefs.getBoolean("daily_summary", false)) {

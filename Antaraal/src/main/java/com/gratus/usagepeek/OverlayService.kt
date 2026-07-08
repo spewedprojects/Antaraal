@@ -99,7 +99,7 @@ class OverlayService : Service() {
         }
     }
 
-    private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
+    private val prefs by lazy { createDeviceProtectedStorageContext().getSharedPreferences("prefs", MODE_PRIVATE) }
 
     companion object {
         // if monotonic gap > this, we treat previous session as interrupted/rebooted
@@ -506,7 +506,7 @@ class OverlayService : Service() {
         // IMPORTANT: clear persisted session state and mark overlay as inactive
         clearSessionState() // remove session_pkg, session_start_wall, session_start_mono
         try {
-            val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
+            val prefs = createDeviceProtectedStorageContext().getSharedPreferences("prefs", MODE_PRIVATE)
             prefs.edit().putBoolean("overlay_active", false).apply()
         } catch (_: Exception) { /* ignore */ }
 

@@ -45,7 +45,7 @@ class App: Application(), Configuration.Provider {
     private fun setupSafePreferences() {
         val deviceContext = createDeviceProtectedStorageContext()
 
-        deviceContext.moveSharedPreferencesFrom(this, "prefs")
+
 
         prefs = deviceContext.getSharedPreferences("prefs", MODE_PRIVATE)
     }

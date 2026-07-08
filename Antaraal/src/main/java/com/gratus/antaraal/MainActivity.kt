@@ -45,7 +45,6 @@ class MainActivity: ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         applyDefaults()
-        addExceptions()
 
         val shouldNavigateToRoutines = intent?.getBooleanExtra("navigate_to_routines", false) == true
 
@@ -286,18 +285,6 @@ class MainActivity: ComponentActivity() {
         if (!hasCheckedPermissions && !prefs.getBoolean("first_run", true)) {
             hasCheckedPermissions = true
             checkAndRequestMissingPermissions()
-        }
-    }
-
-    private fun addExceptions() {
-        val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-        packageManager.queryIntentActivities(intent, 0).forEach {
-            val packageName = it.activityInfo.packageName
-            val mindfulApps = MindfulLaunchManager.getMindfulApps().toMutableSet()
-            if (!MindfulLaunchManager.isMindfulApp(packageName)) {
-                mindfulApps.add(packageName)
-                MindfulLaunchManager.setMindfulApps(mindfulApps)
-            }
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -264,7 +265,8 @@ data class BlacklistedApp(
     val label: String,
     val icon: androidx.compose.ui.graphics.ImageBitmap,
     val isBlacklisted: Boolean,
-    val user: android.os.UserHandle
+    val user: android.os.UserHandle,
+    val isSystemApp: Boolean = false
 )
 
 sealed class AllowedAppsState {
@@ -282,6 +284,11 @@ class MindfulLaunchAppsViewModel(
     val uiState: State<AllowedAppsState> = _uiState
 
     private var allApps = listOf<BlacklistedApp>()
+
+    enum class FilterType { ALL, USER_APPS, SYSTEM_APPS }
+
+    private val _filterType = mutableStateOf(FilterType.ALL)
+    val filterType: State<FilterType> = _filterType
 
     private val _searchQuery = mutableStateOf("")
     val searchQuery: State<String> = _searchQuery
@@ -320,13 +327,16 @@ class MindfulLaunchAppsViewModel(
                                 val originalIcon = appInfo.loadIcon(packageManager)
                                 val badgedIcon =
                                     packageManager.getUserBadgedIcon(originalIcon, userHandle)
+                                val isSys = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                                            (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
 
                                 BlacklistedApp(
                                     packageName = appInfo.packageName,
                                     label = appInfo.loadLabel(packageManager).toString(),
                                     icon = badgedIcon.toBitmap().asImageBitmap(),
                                     isBlacklisted = MindfulLaunchManager.isMindfulApp(appInfo.packageName),
-                                    user = userHandle
+                                    user = userHandle,
+                                    isSystemApp = isSys
                                 )
                             }
                     allAppsList.addAll(combined)
@@ -343,16 +353,28 @@ class MindfulLaunchAppsViewModel(
         updateFilteredList()
     }
 
+    fun setFilterType(type: FilterType) {
+        _filterType.value = type
+        updateFilteredList()
+    }
+
     private fun updateFilteredList() {
         val query = _searchQuery.value
-        val filtered = if (query.isEmpty()) {
-            allApps
-        } else {
-            allApps.filter {
-                it.label.contains(query, ignoreCase = true) ||
-                        it.packageName.contains(query, ignoreCase = true)
+        val type = _filterType.value
+        val filtered = allApps.filter { app ->
+            val matchesQuery = query.isEmpty() ||
+                    app.label.contains(query, ignoreCase = true) ||
+                    app.packageName.contains(query, ignoreCase = true)
+
+            val matchesFilter = when (type) {
+                FilterType.ALL -> true
+                FilterType.USER_APPS -> !app.isSystemApp
+                FilterType.SYSTEM_APPS -> app.isSystemApp
             }
-        }
+
+            matchesQuery && matchesFilter
+        }.sortedWith(compareByDescending<BlacklistedApp> { it.isBlacklisted }.thenBy { it.label })
+
         _uiState.value = AllowedAppsState.Success(filtered)
     }
 
@@ -422,37 +444,79 @@ fun MindfulLaunchAppsScreen(
                     scrollBehavior = scrollBehavior
                 )
 
-                OutlinedTextField(
-                    value = viewModel.searchQuery.value,
-                    onValueChange = viewModel::onSearchQueryChange,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.search_apps),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (viewModel.searchQuery.value.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear search"
-                                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = viewModel.searchQuery.value,
+                        onValueChange = viewModel::onSearchQueryChange,
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.search_apps),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (viewModel.searchQuery.value.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Clear search"
+                                    )
+                                }
                             }
-                        }
-                    },
-                    shape = RoundedCornerShape(28.dp),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
+                        },
+                        shape = RoundedCornerShape(28.dp),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        )
                     )
-                )
+
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { expanded = true }) {
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = "Filter Apps"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("All Apps") },
+                                onClick = {
+                                    viewModel.setFilterType(MindfulLaunchAppsViewModel.FilterType.ALL)
+                                    expanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("User Apps") },
+                                onClick = {
+                                    viewModel.setFilterType(MindfulLaunchAppsViewModel.FilterType.USER_APPS)
+                                    expanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("System Apps") },
+                                onClick = {
+                                    viewModel.setFilterType(MindfulLaunchAppsViewModel.FilterType.SYSTEM_APPS)
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     ) { paddingValues ->
