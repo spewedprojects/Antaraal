@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="Antarāl/src/main/ic_launcher-playstore.svg" width="200" />
+  <img src="Antarāl/src/main/ic_launcher-playstore.png" width="200" />
 
   <h1>Antarāl x UsagePeek</h1>
 
@@ -19,24 +19,26 @@ that stores app usage data which the user can export to perform any analysis the
 
 ---
 
-## Screenshots (To be updated)
+## Screenshots
 
 <p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/01.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/02.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/03.png' width='30%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/01.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/02.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/03.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/04.png' width='25%'>
 </p>
 
 <p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/04.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/05.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/06.png' width='30%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/07.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/05.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/06.png' width='25%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/08.png' width='25%'>
 </p>
 
 <p align="center">
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/07.png' width='30%'>
-  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/08.png' width='30%'>
   <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/09.png' width='30%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/10.png' width='30%'>
+  <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/11.png' width='30%'>
 </p>
 
 ---
@@ -54,6 +56,15 @@ Stripped down from Original app to only Mindful Launch
 Download from [GitHub Releases](https://github.com/spewedprojects/Antaraal/releases)
 
 On first launch, a guided setup walks you through granting the required permissions.
+
+<p align="center">
+  <img src='screenshots/appintro/12.png' width='16%'>
+  <img src='screenshots/appintro/13.png' width='16%'>
+  <img src='screenshots/appintro/14.png' width='16%'>
+  <img src='screenshots/appintro/15.png' width='16%'>
+  <img src='screenshots/appintro/16.png' width='16%'>
+  <img src='screenshots/appintro/17.png' width='16%'>
+</p>
 
 ---
 
