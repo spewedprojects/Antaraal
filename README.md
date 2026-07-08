@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="Antarāl/src/main/ic_launcher-playstore.png" width="200"  alt="GH-HeaderIcon"/>
+  <img src="screenshots/ic_launcher-playstore.png" width="250"  alt="App Icon"/>
 
   <h1>Antarāl x UsagePeek</h1>
 
