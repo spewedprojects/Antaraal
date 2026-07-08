@@ -12,7 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
 import com.gratus.antaraal.util.ScreenUsageHelper
-import com.gratus.antaraal.util.Whitelist
+import com.gratus.antaraal.util.MindfulLaunchManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,10 +38,11 @@ enum class UsageSortOrder { TIME_DESC, NAME_ASC }
 
 class AppUsageViewModel(
     private val context: android.content.Context,
-    private val usageStatsManager: UsageStatsManager,
-    private val launcherApps: LauncherApps,
+    private val usageStatsManager: UsageStatsManager?,
+    private val launcherApps: LauncherApps?,
     private val packageManager: PackageManager,
-    private val packageName: String
+    private val packageName: String,
+    private val skipInit: Boolean = false
 ): ViewModel() {
 
     val modelProducer = CartesianChartModelProducer()
@@ -82,13 +83,23 @@ class AppUsageViewModel(
     private var isInitialized = false
 
     init {
-        viewModelScope.launch {
-            if (!isInitialized) {
-                _isLoading.value = true
-                loadInitialData()
-                isInitialized = true
+        if (!skipInit) {
+            viewModelScope.launch {
+                if (!isInitialized) {
+                    _isLoading.value = true
+                    loadInitialData()
+                    isInitialized = true
+                }
             }
         }
+    }
+
+    fun setDummyData(stats: List<AppUsageStats>, weekly: List<WeeklyUsageData>, total: Long) {
+        allAppStats = stats
+        _appUsageStats.value = stats
+        _weeklyData.value = weekly
+        _totalUsage.value = total
+        _isLoading.value = false
     }
 
     fun setRange(range: UsageRange) {
@@ -148,8 +159,11 @@ class AppUsageViewModel(
                 val startTime = cal.timeInMillis
                 val endTime = System.currentTimeMillis()
 
-                val rawMap =
+                val rawMap = if (usageStatsManager != null) {
                     ScreenUsageHelper.calculateUsage(context, usageStatsManager, startTime, endTime)
+                } else {
+                    emptyMap()
+                }
                 allAppStats = processUsageMap(rawMap)
 
                 loadWeekData()
@@ -186,13 +200,16 @@ class AppUsageViewModel(
 
             val stats =
                 if (_selectedDayTimestamp.value != null || selectedRange == UsageRange.TODAY) {
-                    processUsageMap(
+                    val rawMap = if (usageStatsManager != null) {
                         ScreenUsageHelper.calculateUsage(
                             context, usageStatsManager,
                             startTime,
                             endTime
                         )
-                    )
+                    } else {
+                        emptyMap()
+                    }
+                    processUsageMap(rawMap)
                 } else {
                     allAppStats
                 }
@@ -211,7 +228,7 @@ class AppUsageViewModel(
 
     private fun processUsageMap(usageMap: Map<String, Long>): List<AppUsageStats> {
         return usageMap
-            .filter { it.value > 5000 && it.key != packageName && !Whitelist.isWhitelisted(it.key) }
+            .filter { it.value > 5000 && it.key != packageName && !MindfulLaunchManager.isMindfulApp(it.key) }
             .mapNotNull { (pkg, totalTime) ->
                 try {
                     if (packageManager.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
@@ -226,7 +243,7 @@ class AppUsageViewModel(
                     }
                     val label = packageManager.getApplicationLabel(info).toString()
 
-                    launcherApps.getApplicationInfo(
+                    launcherApps?.getApplicationInfo(
                         pkg,
                         0, Process.myUserHandle()
                     )?.let { info ->
@@ -306,13 +323,13 @@ class AppUsageViewModel(
 
             val endMillis = minOf(cal.timeInMillis, now)
 
-            val totalUsageMs = if (endMillis > startMillis) {
+            val totalUsageMs = if (endMillis > startMillis && usageStatsManager != null) {
                 ScreenUsageHelper.calculateUsage(
                     context, usageStatsManager,
                     startMillis,
                     endMillis
                 )
-                    .filter { (pkg, _) -> pkg != packageName && !Whitelist.isWhitelisted(pkg) }.values.sum()
+                    .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }.values.sum()
             } else 0L
 
             result.add(
@@ -353,12 +370,12 @@ class AppUsageViewModel(
                 end.set(Calendar.SECOND, 59)
                 end.set(Calendar.MILLISECOND, 999)
 
-                if (ScreenUsageHelper.calculateUsage(
+                if (usageStatsManager != null && ScreenUsageHelper.calculateUsage(
                         context, usageStatsManager,
                         start.timeInMillis,
                         end.timeInMillis
                     )
-                        .filter { (pkg, _) -> pkg != packageName && !Whitelist.isWhitelisted(pkg) }.values.any { it > 0 }
+                        .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }.values.any { it > 0 }
                 ) {
                     hasData = true
                     break

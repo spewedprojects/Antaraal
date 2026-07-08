@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.google.ksp)
 }
 
 android {
@@ -13,16 +14,22 @@ android {
     defaultConfig {
         applicationId = "com.gratus.antaraal"
         minSdk = 26
-        targetSdk = 37
-        versionCode = 430
-        versionName = "4.3.0"
-    }
+        targetSdk = 36
+        versionCode = 100
+        versionName = "1.0.0"
 
-    viewBinding.enable = true
+        resValue(
+            type = "string",
+            name = "app_version",
+            value = "v" + versionName!! + " (" + versionCode!! + ")"
+        )
+    }
 
     buildFeatures {
         buildConfig = true
         compose = true
+        viewBinding = true
+        resValues = true
     }
 
     buildTypes {
@@ -81,6 +88,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.core.splashscreen)
 
     implementation(libs.androidx.compose.ui.text.google.fonts)
@@ -90,4 +99,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.androidx.work.runtime.ktx)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 }

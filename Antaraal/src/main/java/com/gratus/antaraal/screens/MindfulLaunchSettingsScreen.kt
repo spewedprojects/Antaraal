@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,9 @@ import com.gratus.antaraal.util.prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MindfulLaunchSettingsContent(
@@ -46,8 +49,6 @@ fun MindfulLaunchSettingsContent(
     onNavigateToApps: () -> Unit
 ) {
     BackHandler { onBackPressed() }
-
-    var enabled by remember { mutableStateOf(MindfulLaunchManager.isEnabled()) }
     var duration by remember { mutableStateOf(MindfulLaunchManager.getDurationSeconds()) }
     var warningMessage by remember { mutableStateOf(MindfulLaunchManager.getWarningMessage()) }
     var limitEnabled by remember { mutableStateOf(MindfulLaunchManager.isLimitEnabled()) }
@@ -78,64 +79,16 @@ fun MindfulLaunchSettingsContent(
             modifier = Modifier.fillMaxSize(),
             contentPadding = innerPadding.append(16.dp)
         ) {
-            // Section 1: Main Toggle
+            // Section 2: Customizations
             item {
                 Text(
-                    text = stringResource(R.string.general_section),
+                    text = stringResource(R.string.automation),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
             }
-
-            item {
-                SettingsCard(index = 0, listSize = 1) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable {
-                                enabled = !enabled
-                                prefs.edit { putBoolean("mindful_launch_enabled", enabled) }
-                            }
-                            .padding(4.dp),
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.enable_mindful_launch),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                stringResource(R.string.mindful_launch_description),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = enabled,
-                                onCheckedChange = {
-                                    enabled = it
-                                    prefs.edit { putBoolean("mindful_launch_enabled", it) }
-                                }
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    )
-                }
-            }
-
-            // Section 2: Customizations (Only shown if enabled)
-            if (enabled) {
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.automation),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                }
 
                 // Selected Apps Row
                 item {
@@ -300,11 +253,23 @@ fun MindfulLaunchSettingsContent(
                                 }
                             )
                         }
-                    }
                 }
             }
         }
     }
+}
+
+data class BlacklistedApp(
+    val packageName: String,
+    val label: String,
+    val icon: androidx.compose.ui.graphics.ImageBitmap,
+    val isBlacklisted: Boolean,
+    val user: android.os.UserHandle
+)
+
+sealed class AllowedAppsState {
+    object Loading : AllowedAppsState()
+    data class Success(val apps: List<BlacklistedApp>) : AllowedAppsState()
 }
 
 class MindfulLaunchAppsViewModel(
@@ -316,7 +281,7 @@ class MindfulLaunchAppsViewModel(
     private val _uiState = mutableStateOf<AllowedAppsState>(AllowedAppsState.Loading)
     val uiState: State<AllowedAppsState> = _uiState
 
-    private var allApps = listOf<WhitelistedApp>()
+    private var allApps = listOf<BlacklistedApp>()
 
     private val _searchQuery = mutableStateOf("")
     val searchQuery: State<String> = _searchQuery
@@ -329,7 +294,7 @@ class MindfulLaunchAppsViewModel(
         viewModelScope.launch {
             val apps = withContext(Dispatchers.IO) {
                 val profiles = launcherApps.profiles
-                val allAppsList = mutableListOf<WhitelistedApp>()
+                val allAppsList = mutableListOf<BlacklistedApp>()
 
                 profiles.forEach { userHandle ->
                     val launcherActivities = launcherApps.getActivityList(null, userHandle)
@@ -356,11 +321,11 @@ class MindfulLaunchAppsViewModel(
                                 val badgedIcon =
                                     packageManager.getUserBadgedIcon(originalIcon, userHandle)
 
-                                WhitelistedApp(
+                                BlacklistedApp(
                                     packageName = appInfo.packageName,
                                     label = appInfo.loadLabel(packageManager).toString(),
                                     icon = badgedIcon.toBitmap().asImageBitmap(),
-                                    isWhitelisted = MindfulLaunchManager.isMindfulApp(appInfo.packageName),
+                                    isBlacklisted = MindfulLaunchManager.isMindfulApp(appInfo.packageName),
                                     user = userHandle
                                 )
                             }
@@ -391,9 +356,9 @@ class MindfulLaunchAppsViewModel(
         _uiState.value = AllowedAppsState.Success(filtered)
     }
 
-    fun toggleApp(app: WhitelistedApp) {
+    fun toggleApp(app: BlacklistedApp) {
         val currentSet = MindfulLaunchManager.getMindfulApps().toMutableSet()
-        if (app.isWhitelisted) {
+        if (app.isBlacklisted) {
             currentSet.remove(app.packageName)
         } else {
             currentSet.add(app.packageName)
@@ -402,7 +367,7 @@ class MindfulLaunchAppsViewModel(
 
         allApps = allApps.map {
             if (it.packageName == app.packageName && it.user == app.user) {
-                it.copy(isWhitelisted = !it.isWhitelisted)
+                it.copy(isBlacklisted = !it.isBlacklisted)
             } else {
                 it
             }
@@ -517,7 +482,7 @@ fun MindfulLaunchAppsScreen(
                                 items = uiState.apps,
                                 key = { _, app -> app.packageName + app.user.hashCode() }
                             ) { index, app ->
-                                WhitelistItem(
+                                BlacklistItem(
                                     app = app,
                                     index = index,
                                     listSize = uiState.apps.size,
@@ -531,3 +496,48 @@ fun MindfulLaunchAppsScreen(
         }
     }
 }
+
+@Composable
+fun BlacklistItem(
+    app: BlacklistedApp,
+    index: Int,
+    listSize: Int,
+    onToggle: () -> Unit
+) {
+    SettingsCard(index = index, listSize = listSize) {
+        ListItem(
+            modifier = Modifier
+                .clickable { onToggle() }
+                .padding(4.dp),
+            leadingContent = {
+                Image(
+                    bitmap = app.icon,
+                    contentDescription = app.label,
+                    modifier = Modifier.size(40.dp)
+                )
+            },
+            headlineContent = {
+                Text(app.label, style = MaterialTheme.typography.titleMedium)
+            },
+            trailingContent = {
+                Switch(
+                    checked = app.isBlacklisted,
+                    onCheckedChange = { onToggle() }
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+    }
+}
+
+@Preview(name = "Mindful Launch Settings", showSystemUi = true)
+@Composable
+fun MindfulLaunchSettingsScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        MindfulLaunchSettingsContent(
+            onBackPressed = {},
+            onNavigateToApps = {}
+        )
+    }
+}
+

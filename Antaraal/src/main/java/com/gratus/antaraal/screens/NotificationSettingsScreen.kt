@@ -14,12 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.gratus.antaraal.R
-import com.gratus.antaraal.receivers.DailySummaryScheduler
+
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
 
@@ -31,9 +32,7 @@ fun NotificationSettingsContent(
     BackHandler { onBackPressed() }
 
     val context = LocalContext.current
-    var focusReminders by remember { mutableStateOf(prefs.getBoolean("focus_reminders", true)) }
-    var breakAlerts by remember { mutableStateOf(prefs.getBoolean("break_alerts", true)) }
-    var dailySummary by remember { mutableStateOf(prefs.getBoolean("daily_summary", false)) }
+
     var limitWarnings by remember { mutableStateOf(prefs.getBoolean("limit_warnings", true)) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -70,114 +69,9 @@ fun NotificationSettingsContent(
                 )
             }
 
-            item {
-                SettingsCard(index = 0, listSize = 4) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable {
-                                focusReminders = !focusReminders
-                                prefs.edit { putBoolean("focus_reminders", focusReminders) }
-                            }
-                            .padding(4.dp),
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.focus_reminders),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                stringResource(R.string.focus_reminders_description),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        trailingContent = {
-                            Switch(checked = focusReminders, onCheckedChange = {
-                                focusReminders = it
-                                prefs.edit { putBoolean("focus_reminders", it) }
-                            })
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    )
-                }
-            }
 
             item {
-                SettingsCard(index = 1, listSize = 4) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable {
-                                breakAlerts = !breakAlerts
-                                prefs.edit { putBoolean("break_alerts", breakAlerts) }
-                            }
-                            .padding(4.dp),
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.break_alerts),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                stringResource(R.string.break_alerts_description),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        trailingContent = {
-                            Switch(checked = breakAlerts, onCheckedChange = {
-                                breakAlerts = it
-                                prefs.edit { putBoolean("break_alerts", it) }
-                            })
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    )
-                }
-            }
-
-            item {
-                SettingsCard(index = 2, listSize = 4) {
-                    ListItem(
-                        modifier = Modifier
-                            .clickable {
-                                dailySummary = !dailySummary
-                                prefs.edit { putBoolean("daily_summary", dailySummary) }
-                                if (dailySummary) {
-                                    DailySummaryScheduler.scheduleDailySummary(context)
-                                } else {
-                                    DailySummaryScheduler.cancelDailySummary(context)
-                                }
-                            }
-                            .padding(4.dp),
-                        headlineContent = {
-                            Text(
-                                stringResource(R.string.daily_summary),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                stringResource(R.string.daily_summary_description),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        trailingContent = {
-                            Switch(checked = dailySummary, onCheckedChange = {
-                                dailySummary = it
-                                prefs.edit { putBoolean("daily_summary", it) }
-                                if (it) {
-                                    DailySummaryScheduler.scheduleDailySummary(context)
-                                } else {
-                                    DailySummaryScheduler.cancelDailySummary(context)
-                                }
-                            })
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    )
-                }
-            }
-
-            item {
-                SettingsCard(index = 3, listSize = 4) {
+                SettingsCard(index = 0, listSize = 1) {
                     ListItem(
                         modifier = Modifier
                             .clickable {
@@ -187,13 +81,13 @@ fun NotificationSettingsContent(
                             .padding(4.dp),
                         headlineContent = {
                             Text(
-                                stringResource(R.string.limit_warnings),
+                                "App Time Limit Warnings",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         },
                         supportingContent = {
                             Text(
-                                stringResource(R.string.limit_warnings_description),
+                                "Receive a warning when you are about to reach your daily or routine time limit for selected apps.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         },
@@ -210,3 +104,14 @@ fun NotificationSettingsContent(
         }
     }
 }
+
+@Preview(name = "Notification Settings Screen", showSystemUi = true)
+@Composable
+fun NotificationSettingsScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        NotificationSettingsContent(
+            onBackPressed = {}
+        )
+    }
+}
+

@@ -35,6 +35,10 @@ import com.patrykandpatrick.vico.compose.common.MarkerCornerBasedShape
 import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
 import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
 import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.foundation.layout.height
+import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
+import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -68,7 +72,7 @@ internal fun TimeColumnChart(
                             rememberLineComponent(
                                 fill = Fill(primaryColor),
                                 thickness = thickness,
-                                shape = MarkerCornerBasedShape(RoundedCornerShape(16.dp))
+                                shape = MarkerCornerBasedShape(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
                             )
                         }
                     ),
@@ -194,3 +198,49 @@ internal fun TimeLineChart(
         )
     }
 }
+
+@Preview(name = "Time Column Chart")
+@Composable
+fun TimeColumnChartPreview() {
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val dataValues = listOf(150f, 240f, 72f, 330f, 180f, 30f, 120f)
+    
+    LaunchedEffect(Unit) {
+        modelProducer.runTransaction {
+            columnSeries {
+                series(dataValues)
+            }
+        }
+    }
+    
+    com.gratus.antaraal.previews.PreviewWrapper {
+        TimeColumnChart(
+            modelProducer = modelProducer,
+            dataValues = dataValues,
+            onColumnClick = {}
+        )
+    }
+}
+
+@Preview(name = "Time Line Chart")
+@Composable
+fun TimeLineChartPreview() {
+    val modelProducer = remember { CartesianChartModelProducer() }
+    val dataValues = listOf(150f, 240f, 72f, 330f, 180f, 30f, 120f)
+    
+    LaunchedEffect(Unit) {
+        modelProducer.runTransaction {
+            lineSeries {
+                series(dataValues)
+            }
+        }
+    }
+    
+    com.gratus.antaraal.previews.PreviewWrapper {
+        TimeLineChart(
+            modelProducer = modelProducer,
+            modifier = Modifier.height(200.dp)
+        )
+    }
+}
+

@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -26,44 +27,92 @@ import com.gratus.antaraal.R
 import com.gratus.antaraal.AboutActivity
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
+import com.gratus.usagepeek.DatabaseExporter
+import androidx.compose.ui.graphics.vector.ImageVector
+
+data class SettingsMenuActionItem(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit
+)
 
 @Composable
 fun MainSettingsContent(
     contentPadding: PaddingValues = PaddingValues(),
-    onNavigate: (SettingsScreenRoute) -> Unit
+    onNavigate: (SettingsScreenRoute) -> Unit,
+    onNavigateToRoutines: () -> Unit,
+    onNavigateToWebsiteBlocklist: () -> Unit
 ) {
     val context = LocalContext.current
-    var enableDND by remember { mutableStateOf(prefs.getBoolean("enable_dnd", false)) }
+    var enableOverlay by remember { mutableStateOf(prefs.getBoolean("enable_overlay", true)) }
 
     val isPerAppLanguageSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val topGroupSize = if (isPerAppLanguageSupported) 2 else 1
 
     val menuItems = listOf(
-        SettingsMenuItem(
-            icon = Icons.Rounded.Timer,
-            title = stringResource(R.string.pomodoro),
-            subtitle = stringResource(R.string.pomodoro_subtitle),
-            destination = SettingsScreenRoute.Pomodoro
+        SettingsMenuActionItem(
+            icon = Icons.Rounded.Event,
+            title = "Routines",
+            subtitle = "Schedule automations",
+            onClick = onNavigateToRoutines
         ),
-        SettingsMenuItem(
+        SettingsMenuActionItem(
+            icon = Icons.Rounded.Block,
+            title = "Website Blocklist",
+            subtitle = "Block distracting sites",
+            onClick = onNavigateToWebsiteBlocklist
+        ),
+        SettingsMenuActionItem(
             icon = Icons.Rounded.HourglassEmpty,
             title = stringResource(R.string.mindful_launch),
             subtitle = stringResource(R.string.mindful_launch_subtitle),
-            destination = SettingsScreenRoute.MindfulLaunch
+            onClick = { onNavigate(SettingsScreenRoute.MindfulLaunch) }
         ),
-        SettingsMenuItem(
+        SettingsMenuActionItem(
             icon = Icons.Rounded.Notifications,
             title = stringResource(R.string.notifications),
             subtitle = stringResource(R.string.notifications_subtitle),
-            destination = SettingsScreenRoute.Notifications
+            onClick = { onNavigate(SettingsScreenRoute.Notifications) }
         ),
-        SettingsMenuItem(
+        SettingsMenuActionItem(
+            icon = Icons.Rounded.Save,
+            title = "Export Usage DB",
+            subtitle = "Save app usage statistics",
+            onClick = { DatabaseExporter.exportDatabase(context) }
+        ),
+        SettingsMenuActionItem(
             icon = Icons.Rounded.Info,
             title = stringResource(R.string.about),
             subtitle = stringResource(R.string.about_subtitle),
-            destination = SettingsScreenRoute.Main
+            onClick = {
+                context.startActivity(Intent(context, AboutActivity::class.java))
+            }
         )
     )
+
+    fun toggleOverlay(newValue: Boolean) {
+        if (newValue && !Settings.canDrawOverlays(context)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            context.startActivity(intent)
+        } else {
+            enableOverlay = newValue
+            prefs.edit { putBoolean("enable_overlay", newValue) }
+            val serviceIntent = Intent(context, com.gratus.usagepeek.OverlayService::class.java)
+            if (newValue) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+            } else {
+                context.stopService(serviceIntent)
+            }
+        }
+    }
 
     LazyColumn(
         contentPadding = contentPadding.append(horizontal = 16.dp)
@@ -72,30 +121,24 @@ fun MainSettingsContent(
             SettingsCard(index = 0, listSize = topGroupSize) {
                 ListItem(
                     modifier = Modifier
-                        .clickable {
-                            enableDND = !enableDND
-                            prefs.edit { putBoolean("enable_dnd", enableDND) }
-                        }
+                        .clickable { toggleOverlay(!enableOverlay) }
                         .padding(4.dp),
                     headlineContent = {
                         Text(
-                            text = stringResource(R.string.enable_dnd),
+                            text = "Screen Time Overlay",
                             style = MaterialTheme.typography.titleMedium
                         )
                     },
                     supportingContent = {
                         Text(
-                            text = stringResource(R.string.dnd_description),
+                            text = "Displays a harmless bubble showing your daily usage on selected apps. It runs entirely on your device and does not send any data externally.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
                     trailingContent = {
                         Switch(
-                            checked = enableDND,
-                            onCheckedChange = {
-                                enableDND = it
-                                prefs.edit { putBoolean("enable_dnd", it) }
-                            }
+                            checked = enableOverlay,
+                            onCheckedChange = { toggleOverlay(it) }
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -148,33 +191,43 @@ fun MainSettingsContent(
             items = menuItems,
             key = { _, item -> item.title }
         ) { index, item ->
-            SettingsMenuItemRow(
-                item = item,
-                index = index,
-                listSize = menuItems.size,
-                onClick = {
-                    when (item.destination) {
-                        SettingsScreenRoute.Pomodoro -> onNavigate(SettingsScreenRoute.Pomodoro)
-                        SettingsScreenRoute.MindfulLaunch -> onNavigate(SettingsScreenRoute.MindfulLaunch)
-                        SettingsScreenRoute.Notifications -> onNavigate(SettingsScreenRoute.Notifications)
-                        SettingsScreenRoute.Main -> context.startActivity(
-                            Intent(context, AboutActivity::class.java)
+            // Use custom row since SettingsMenuItemRow might expect SettingsMenuItem
+            SettingsCard(index = index, listSize = menuItems.size) {
+                ListItem(
+                    modifier = Modifier
+                        .clickable { item.onClick() }
+                        .padding(4.dp),
+                    leadingContent = {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
                         )
-
-                        else -> { /* No-op */
-                        }
-                    }
-                }
-            )
+                    },
+                    headlineContent = {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(16.dp))
-            DonateButton()
-        }
+//        item {
+//            Spacer(modifier = Modifier.height(16.dp))
+//            DonateButton()
+//        }
     }
 }
-
 
 @Composable
 fun SettingsCard(
@@ -220,3 +273,17 @@ fun SettingsCard(
         }
     }
 }
+
+@Preview(name = "Main Settings Screen", showSystemUi = true)
+@Composable
+fun MainSettingsScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        MainSettingsContent(
+            contentPadding = PaddingValues(0.dp),
+            onNavigate = {},
+            onNavigateToRoutines = {},
+            onNavigateToWebsiteBlocklist = {}
+        )
+    }
+}
+

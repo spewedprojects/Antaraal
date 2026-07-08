@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -31,7 +30,7 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/app_icon_v3"
         android:label="@string/app_name"
         android:persistent="true"
         android:supportsRtl="true"
@@ -53,7 +52,7 @@
 
         <activity
             android:name=".intro.AppIntroActivity"
-            android:label="Reef" />
+            android:label="Antarāl" />
 
         <activity
             android:name=".AboutActivity"
@@ -84,12 +83,12 @@
         </service>
 
         <service
-            android:name=".accessibility.FocusModeService"
+            android:name="com.gratus.usagepeek.OverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Required for starting timer for focus mode" />
+                android:value="Required for showing per-app screen usage in on-screen floating bubble" />
         </service>
 
         <service

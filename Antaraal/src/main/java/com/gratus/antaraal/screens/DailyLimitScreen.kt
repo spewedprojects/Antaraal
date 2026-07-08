@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -401,3 +402,31 @@ private fun DailyLimitContent(
         Spacer(modifier = Modifier.height(32.dp))
     }
 }
+
+@Preview(name = "Daily Limit Screen", showSystemUi = true)
+@Composable
+fun DailyLimitScreenPreview() {
+    val dummyData = listOf(
+        HourlyUsageData("Mon", 20.0, System.currentTimeMillis()),
+        HourlyUsageData("Tue", 45.0, System.currentTimeMillis()),
+        HourlyUsageData("Wed", 10.0, System.currentTimeMillis()),
+        HourlyUsageData("Thu", 60.0, System.currentTimeMillis()),
+        HourlyUsageData("Fri", 15.0, System.currentTimeMillis()),
+        HourlyUsageData("Sat", 0.0, System.currentTimeMillis()),
+        HourlyUsageData("Sun", 30.0, System.currentTimeMillis())
+    )
+
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        DailyLimitScreen(
+            appName = "Demo App",
+            appIcon = android.graphics.drawable.ColorDrawable(android.graphics.Color.BLUE),
+            packageName = "com.demo.app",
+            existingLimitMinutes = 30,
+            dailyData = dummyData,
+            onSave = {},
+            onRemove = {},
+            onBackPressed = {}
+        )
+    }
+}
+

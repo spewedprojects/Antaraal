@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -31,7 +32,7 @@ import com.gratus.antaraal.appintro.AppIntro
 import com.gratus.antaraal.appintro.IntroPage
 import com.gratus.antaraal.routine.Routines
 import com.gratus.antaraal.ui.AntaraalTheme
-import com.gratus.antaraal.util.hasDndPermission
+
 import com.gratus.antaraal.util.hasUsageStatsPermission
 import com.gratus.antaraal.util.isAccessibilityServiceEnabledForBlocker
 import com.gratus.antaraal.util.prefs
@@ -98,7 +99,8 @@ fun AppIntroScreen() {
                     showAccessibilityDialog = true
                     false
                 } else true
-            }
+            },
+            permissionStatus = { context.isAccessibilityServiceEnabledForBlocker() }
         ),
 
         // 3. Usage Statistics
@@ -113,7 +115,8 @@ fun AppIntroScreen() {
                     showUsageDialog = true
                     false
                 } else true
-            }
+            },
+            permissionStatus = { context.hasUsageStatsPermission() }
         ),
 
         // 4. Notification Permission (Android 13+)
@@ -133,6 +136,11 @@ fun AppIntroScreen() {
                         requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         false
                     } else true
+                },
+                permissionStatus = {
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
                 }
             )
         } else null,
@@ -158,28 +166,29 @@ fun AppIntroScreen() {
                     prefs.edit { putBoolean("first_run", false) }
                     true
                 }
-            }
+            },
+            permissionStatus = { powerManager.isIgnoringBatteryOptimizations(context.packageName) }
         ),
 
-        // 6. Do Not Disturb Permission (Android 13+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !context.hasDndPermission()) {
-            IntroPage(
-                title = stringResource(R.string.do_not_disturb_permission),
-                description = stringResource(R.string.do_not_disturb_permission_description),
-                icon = Icons.Rounded.DoNotDisturbOn,
-                backgroundColor = Color(0xFF8968D5),
-                contentColor = Color.White,
-                onNext = {
-                    if (!context.hasDndPermission()) {
-                        val intent =
-                            Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                        context.startActivity(intent)
-
-                        false
-                    } else true
-                }
-            )
-        } else null
+        // 6. Overlay Permission for UsagePeek
+        IntroPage(
+            title = "Screen Time Overlay",
+            description = "UsagePeek displays a harmless bubble showing your daily usage on selected apps. It requires the 'Display over other apps' permission.",
+            icon = Icons.Rounded.BubbleChart,
+            backgroundColor = Color(0xFF8968D5),
+            contentColor = Color.White,
+            onNext = {
+                if (!Settings.canDrawOverlays(context)) {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    )
+                    context.startActivity(intent)
+                    false
+                } else true
+            },
+            permissionStatus = { Settings.canDrawOverlays(context) }
+        )
     )
 
     AppIntro(
@@ -246,3 +255,12 @@ fun AppIntroScreen() {
         )
     }
 }
+
+@Preview(name = "App Intro Screen", showSystemUi = true)
+@Composable
+fun AppIntroScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        AppIntroScreen()
+    }
+}
+

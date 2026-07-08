@@ -136,10 +136,21 @@ fun PermissionsScreen(onBackClick: () -> Unit) {
                                 context.startActivity(intent)
                             }
 
+                            PermissionType.OVERLAY -> {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${context.packageName}")
+                                )
+                                context.startActivity(intent)
+                            }
+
                             PermissionType.DND -> {
+                                // Commented out to avoid interrupting app usage
+                                /*
                                 val intent =
                                     Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                                 context.startActivity(intent)
+                                */
                             }
                         }
                     }

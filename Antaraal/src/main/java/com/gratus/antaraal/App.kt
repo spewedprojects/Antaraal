@@ -9,7 +9,7 @@ import android.util.Log
 import androidx.compose.material3.ColorScheme
 import androidx.work.*
 import com.gratus.antaraal.accessibility.BlockerService
-import com.gratus.antaraal.receivers.DailySummaryScheduler
+
 import com.gratus.antaraal.services.routines.RoutineAlarmScheduler
 import com.gratus.antaraal.services.routines.RoutineSessionManager
 import com.gratus.antaraal.util.*
@@ -27,20 +27,17 @@ class App: Application(), Configuration.Provider {
 
         setupSafePreferences()
 
-        _root_ide_package_.com.gratus.antaraal.util.AppLimits.init(this)
-        _root_ide_package_.com.gratus.antaraal.util.Whitelist.init(this)
-        _root_ide_package_.com.gratus.antaraal.util.FocusStats.init(this)
-        _root_ide_package_.com.gratus.antaraal.util.WebsiteBlocklist.init(this)
+        AppLimits.init(this)
 
-        _root_ide_package_.com.gratus.antaraal.scheduleWatcher(this)
+        WebsiteBlocklist.init(this)
 
-        _root_ide_package_.com.gratus.antaraal.services.routines.RoutineSessionManager.evaluateAndSync(this)
-        _root_ide_package_.com.gratus.antaraal.util.NotificationHelper.syncRoutineNotification(this)
-        _root_ide_package_.com.gratus.antaraal.services.routines.RoutineAlarmScheduler.scheduleAll(this, _root_ide_package_.com.gratus.antaraal.routine.Routines.getAll())
+        scheduleWatcher(this)
 
-        if (_root_ide_package_.com.gratus.antaraal.util.prefs.getBoolean("daily_summary", false)) {
-            _root_ide_package_.com.gratus.antaraal.receivers.DailySummaryScheduler.scheduleDailySummary(this)
-        }
+        RoutineSessionManager.evaluateAndSync(this)
+        NotificationHelper.syncRoutineNotification(this)
+        RoutineAlarmScheduler.scheduleAll(this, com.gratus.antaraal.routine.Routines.getAll())
+
+
 
         setupCrashHandler()
     }
@@ -50,7 +47,7 @@ class App: Application(), Configuration.Provider {
 
         deviceContext.moveSharedPreferencesFrom(this, "prefs")
 
-        _root_ide_package_.com.gratus.antaraal.util.prefs = deviceContext.getSharedPreferences("prefs", MODE_PRIVATE)
+        prefs = deviceContext.getSharedPreferences("prefs", MODE_PRIVATE)
     }
 
     private fun setupCrashHandler() {
@@ -64,7 +61,7 @@ class App: Application(), Configuration.Provider {
             val currentTime = System.currentTimeMillis()
 
             // Alarm to restart BlockerService
-            val serviceIntent = Intent(this, _root_ide_package_.com.gratus.antaraal.accessibility.BlockerService::class.java)
+            val serviceIntent = Intent(this, BlockerService::class.java)
             val servicePendingIntent = PendingIntent.getService(
                 this,
                 111,
@@ -74,7 +71,7 @@ class App: Application(), Configuration.Provider {
             alarmManager.set(AlarmManager.RTC_WAKEUP, currentTime + 1000, servicePendingIntent)
 
             // Alarm to show DebugActivity with error message
-            val debugIntent = Intent(this, _root_ide_package_.com.gratus.antaraal.DebugActivity::class.java).apply {
+            val debugIntent = Intent(this, DebugActivity::class.java).apply {
                 putExtra("error", stackTrace)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }

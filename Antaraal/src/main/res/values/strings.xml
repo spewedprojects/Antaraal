@@ -327,6 +327,8 @@
     <string name="permissions_description">To ensure Antarāl works correctly, please grant the following permissions.</string>
     <string name="granted">Granted</string>
     <string name="grant">Grant</string>
+    <string name="overlay_permission">Display Over Other Apps</string>
+    <string name="overlay_permission_description">Allows UsagePeek to display a screen time bubble overlay on top of selected apps.</string>
 
     <!-- Timer Controls strings -->
     <string name="stop">Stop</string>

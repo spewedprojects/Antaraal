@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gratus.antaraal.R
@@ -479,3 +480,14 @@ private fun DomainItem(
         }
     }
 }
+
+@Preview(name = "Website Blocklist Screen", showSystemUi = true)
+@Composable
+fun WebsiteBlocklistScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        WebsiteBlocklistScreen(
+            onBackPressed = {}
+        )
+    }
+}
+

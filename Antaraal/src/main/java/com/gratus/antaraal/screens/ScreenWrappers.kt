@@ -66,27 +66,4 @@ fun UsageScreenWrapper(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WhitelistScreenWrapper(
-    navController: NavController,
-    launcherApps: LauncherApps,
-    packageManager: PackageManager,
-    currentPackageName: String
-) {
-    val viewModel: WhitelistViewModel = viewModel(
-        factory = object: ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T: ViewModel> create(modelClass: Class<T>): T =
-                WhitelistViewModel(launcherApps, packageManager, currentPackageName) as T
-        }
-    )
 
-    WhitelistScreen(
-        onBackPress = { navController.popBackStack() },
-        uiState = viewModel.uiState.value,
-        onToggle = viewModel::toggleWhitelist,
-        searchQuery = viewModel.searchQuery.value,
-        onSearchQueryChange = viewModel::onSearchQueryChange
-    )
-}

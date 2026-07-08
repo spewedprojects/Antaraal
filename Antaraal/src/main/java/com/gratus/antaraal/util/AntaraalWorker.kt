@@ -11,7 +11,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.gratus.antaraal.R
-import com.gratus.antaraal.accessibility.FocusModeService
 import com.gratus.antaraal.services.routines.RoutineSessionManager
 
 class AntaraalWorker(context: Context, params: WorkerParameters): Worker(context, params) {
@@ -20,7 +19,7 @@ class AntaraalWorker(context: Context, params: WorkerParameters): Worker(context
         val safeContext = applicationContext.createDeviceProtectedStorageContext()
 
         val prefs = safeContext.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        val isFocusModeActive = prefs.getBoolean("focus_mode", false)
+
 
         if (!safeContext.isAccessibilityServiceEnabledForBlocker()) {
             sendInstantNotification(
@@ -31,11 +30,6 @@ class AntaraalWorker(context: Context, params: WorkerParameters): Worker(context
                 message = "Please re-enable Antaraal's Accessibility Service for proper functionality."
             )
             return Result.success()
-        }
-
-        if (isFocusModeActive) {
-            val intent = Intent(safeContext, FocusModeService::class.java)
-            safeContext.startForegroundService(intent)
         }
 
         if (!isPrefsInitialized) {

@@ -1,29 +1,25 @@
 <div align="center">
-  <img src="Reef/src/main/ic_launcher-playstore.png" width="200" />
+  <img src="Antarāl/src/main/ic_launcher-playstore.svg" width="200" />
 
-  <h1>Reef</h1>
+  <h1>Antarāl x UsagePeek</h1>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![IzzyOnDroid](https://img.shields.io/badge/IzzyOnDroid-Repo-blue.svg)](https://apt.izzysoft.de/packages/dev.pranav.reef)
-[![Translation](https://img.shields.io/badge/Weblate-Contribute-green.svg)](https://hosted.weblate.org/engage/reef/)
 
 </div>
 
-<div align="center">
-  <a href="https://apt.izzysoft.de/packages/dev.pranav.reef">
-    <img alt="Get it on IzzyOnDroid" height="80" src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" />
-  </a>
-</div>
+Antarāl is an open-source Android app designed to help you reclaim your focus and 
+awareness by giving a much-needed pause between your action of opening an 
+app and getting engrossed in its content, wrapped in a beautiful Material-You design.
 
-Reef is an open-source Android app designed to help you reclaim your focus and build healthier
-digital habits. Block distracting apps, track your screen time with detailed analytics, and use
-proven productivity techniques like Pomodoro—all wrapped in a beautiful Material You design.
+Additionally, I have ported my own app "[UsagePeek](https://github.com/spewedprojects/UsagePeek)" 
+into this specifically for the overlay bubble. This app also comes with Room database 
+that stores app usage data which the user can export to perform any analysis they want.   
 
 **No ads • No subscriptions • No tracking • Completely free**
 
 ---
 
-## Screenshots
+## Screenshots (To be updated)
 
 <p align="center">
   <img src='fastlane/metadata/android/en-US/images/phoneScreenshots/01.png' width='30%'>
@@ -46,73 +42,30 @@ proven productivity techniques like Pomodoro—all wrapped in a beautiful Materi
 ---
 
 ## Features
+Stripped down from Original app to only Mindful Launch
 
-- Focus timer with Simple and Pomodoro modes
-- Per-app daily time limits with warning notifications
-- Routines — schedule app limits by time and day
-- App blocker
-- Website Blocker
-- App usage statistics with interactive charts
-- Automatic Do Not Disturb during focus sessions
-- Focus session history with detailed breakdowns
-- Customisable Pomodoro durations, sounds, and vibration
-- Flexible and Strict modes
 - Mindful Launch
-- Count Up Focus Mode with focus to break ratio
-
----
-
-## Why Reef?
-
-Unlike other screen time apps with paywalls, subscriptions, and limited features, Reef is completely
-free and open source. No premium features locked behind payments, no artificial limitations. Built
-with modern Android technologies and the latest Material 3 Expressive design language, it provides a
-beautiful experience while helping you build healthier digital habits.
+- A bubble to show time spent in the app in a 24-hr day.
 
 ---
 
 ## Getting Started
 
-Download from [GitHub Releases](https://github.com/aload0/Reef/releases)
+Download from [GitHub Releases](https://github.com/spewedprojects/Antaraal/releases)
 
 On first launch, a guided setup walks you through granting the required permissions.
 
 ---
 
-## Help Translate
-
-Reef is available in multiple languages. Help make it accessible to more people by contributing
-translations on [Weblate](https://hosted.weblate.org/engage/reef/).
-
----
-
 ## Support Development
 
-If Reef has been helpful to you, please consider supporting its development with a small donation.
-Every contribution matters.
-
-**Open Collective:** https://opencollective.com/invokevirtual
-
-**Bitcoin (BTC):** `bc1q3eesyfn7lhql4c2khv56cyvw2374zkhe7r97hz`
-
-**Ethereum (ETH):** `0xD80A8D6E0fa433A8bDFC2D3F325159Db70605816`
-
-**Monero (XMR):**
-`848dAWBVk8GMaoRHg6HUP5CbkpY9pJra1KNQAo9yJ6vbJLFsjFD8ZHkGpi6FhVY7rsD4U9iR7brk64eknsC3bS7tV9JRU4f`
-
-**Solana (SOL):** `7FxTAJLmhXFp6wxVbUTpf8jDmzEX1CKVMdE8oLPNQvyb`
-
-**Litecoin (LTC):** `ltc1q3pqyj5ge5rdmqr00w03x4tlhm6rhcc6wrfyx8k`
-
-**UPI (India):** `pranavpurwar@fam`
-
-<img src="upi.jpeg" width="200" />
+If Antarāl has been helpful to you, please consider supporting its development with a small donation to the original developer - [Links](https://github.com/aload0/Reef#support-development) 
 
 ---
 
 ## License
 
-Reef is licensed under the [MIT License](https://opensource.org/licenses/MIT). You are free to use,
+Antarāl is licensed under the [MIT License](https://opensource.org/licenses/MIT). You are free to use,
 modify, and distribute this
 software.
 
@@ -126,11 +79,7 @@ This link must be visible to the end-user (e.g., in the "About" or "Settings" sc
 
 The name **"Reef"** and the **official app icon** are trademarks of Pranav Purwar.
 
-* You are **not** permitted to use the name "Reef" or the original icon for any derivative works or
-  forks.
-* Any redistribution must use a distinct name, a different package ID (e.g., changing
-  `com.pranav.reef` to something else), and a unique launcher icon.
-* This is to prevent confusion among users and to maintain the integrity of the original project.
+* [x] The necessary changes are underway...
 
 ```text
 MIT License

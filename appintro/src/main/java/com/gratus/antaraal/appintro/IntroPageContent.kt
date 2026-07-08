@@ -5,7 +5,9 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -15,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -69,6 +72,25 @@ fun IntroPageContent(
                     .fillMaxSize()
                     .padding(bottom = 80.dp) // Extra padding for bottom navigation
             ) {
+                if (page.permissionStatus != null) {
+                    val isGranted = page.permissionStatus.invoke()
+                    val text = if (isGranted) "Granted" else "Denied"
+                    val bgColor = if (isGranted) Color(0xFF4CAF50) else Color(0xFFF44336)
+                    Surface(
+                        color = bgColor.copy(alpha = 0.75f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(bottom = 36.dp),
+                        border = BorderStroke(width = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f))
+                    ) {
+                        Text(
+                            text = text,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
                 // Icon with optimized animation - use a more performant animation spec
                 AnimatedVisibility(
                     visibleState = contentVisible,

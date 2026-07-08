@@ -7,8 +7,7 @@ sealed class Screen {
     @Serializable
     data object Home: Screen()
 
-    @Serializable
-    data object Timer: Screen()
+
 
     @Serializable
     data object Usage: Screen()
@@ -23,7 +22,7 @@ sealed class Screen {
     data class CreateRoutine(val routineId: String? = null): Screen()
 
     @Serializable
-    data object Whitelist: Screen()
+    data object MindfulLaunchApps: Screen()
 
     @Serializable
     data object Settings: Screen()
@@ -31,11 +30,7 @@ sealed class Screen {
     @Serializable
     data object Intro: Screen()
 
-    @Serializable
-    data object FocusStats: Screen()
 
-    @Serializable
-    data class FocusSessionDetail(val sessionId: String): Screen()
 
     @Serializable
     data object WebsiteBlocklist: Screen()

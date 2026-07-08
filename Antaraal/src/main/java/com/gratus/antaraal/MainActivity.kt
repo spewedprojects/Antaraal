@@ -1,10 +1,8 @@
 package com.gratus.antaraal
 
 import android.app.usage.UsageStatsManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Bundle
@@ -13,82 +11,32 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.EmojiNature
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
-import androidx.core.net.toUri
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.gratus.antaraal.accessibility.FocusModeService
 import com.gratus.antaraal.intro.AppIntroActivity
 import com.gratus.antaraal.navigation.Screen
 import com.gratus.antaraal.screens.*
-import com.gratus.antaraal.timer.TimerConfig
-import com.gratus.antaraal.timer.TimerContent
-import com.gratus.antaraal.timer.TimerStateManager
 import com.gratus.antaraal.ui.AntaraalTheme
 import com.gratus.antaraal.util.applyDefaults
 import com.gratus.antaraal.util.*
 
 class MainActivity: ComponentActivity() {
-    private var pendingFocusModeStart = false
     private var hasCheckedPermissions = false
-    private var shouldNavigateToTimer = false
-
-    private val timerReceiver = object: BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val left = intent.getStringExtra(_root_ide_package_.com.gratus.antaraal.accessibility.FocusModeService.EXTRA_TIME_LEFT) ?: "00:00"
-            currentTimeLeft = left
-            currentTimerState = intent.getStringExtra(_root_ide_package_.com.gratus.antaraal.accessibility.FocusModeService.EXTRA_TIMER_STATE) ?: "FOCUS"
-            if (left == "00:00" && !_root_ide_package_.com.gratus.antaraal.util.prefs.getBoolean("pomodoro_mode", false)) {
-                _root_ide_package_.com.gratus.antaraal.util.AndroidUtilities.vibrate(context, 500)
-            }
-        }
-    }
-
-    private val soundPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                result.data?.getParcelableExtra(
-                    android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
-                    android.net.Uri::class.java
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            }
-            uri?.let { _root_ide_package_.com.gratus.antaraal.util.prefs.edit { putString("pomodoro_sound", it.toString()) } }
-        }
-    }
-
-    private var currentTimeLeft by mutableStateOf("00:00")
-    private var currentTimerState by mutableStateOf("FOCUS")
 
     private val usageStatsManager by lazy { getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager }
     private val launcherApps by lazy { getSystemService(LAUNCHER_APPS_SERVICE) as LauncherApps }
@@ -99,147 +47,24 @@ class MainActivity: ComponentActivity() {
         applyDefaults()
         addExceptions()
 
-        shouldNavigateToTimer = intent?.getBooleanExtra("navigate_to_timer", false) == true
-        val shouldNavigateToRoutines =
-            intent?.getBooleanExtra("navigate_to_routines", false) == true
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(
-                timerReceiver,
-                IntentFilter("com.gratus.antaraal.TIMER_UPDATED"),
-                RECEIVER_NOT_EXPORTED
-            )
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(timerReceiver, IntentFilter("com.gratus.antaraal.TIMER_UPDATED"))
-        }
+        val shouldNavigateToRoutines = intent?.getBooleanExtra("navigate_to_routines", false) == true
 
         setContent {
             val navController = rememberNavController()
-            val timerState by _root_ide_package_.com.gratus.antaraal.timer.TimerStateManager.state.collectAsState()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentDestination = navBackStackEntry?.destination
             val showAccessibilityDialog = remember { mutableStateOf(false) }
 
-            val whitelistedCount =
-                remember { _root_ide_package_.com.gratus.antaraal.util.Whitelist.getWhitelistedLaunchableCount(launcherApps) }
-
-            val selectedNavIndex = remember(currentDestination) {
-                when {
-                    currentDestination?.hasRoute<Screen.Home>() == true -> 0
-                    currentDestination?.hasRoute<Screen.Usage>() == true -> 1
-                    currentDestination?.hasRoute<Screen.Timer>() == true -> 2
-                    currentDestination?.hasRoute<Screen.Settings>() == true -> 3
-                    else -> -1
-                }
-            }
-
-            val showBottomBar = remember(currentDestination) {
-                currentDestination?.hasRoute<Screen.Home>() == true ||
-                        currentDestination?.hasRoute<Screen.Usage>() == true ||
-                        currentDestination?.hasRoute<Screen.Timer>() == true ||
-                        currentDestination?.hasRoute<Screen.Settings>() == true ||
-                        currentDestination?.hasRoute<Screen.Whitelist>() == true ||
-                        currentDestination?.hasRoute<Screen.Routines>() == true
-            }
-
-            LaunchedEffect(Unit) {
-                if (timerState.isRunning || timerState.isPaused) {
-                    currentTimeLeft = "00:00"
-                    currentTimerState = timerState.pomodoroPhase.name
-                }
-            }
-
-            LaunchedEffect(shouldNavigateToTimer, shouldNavigateToRoutines) {
-                if (shouldNavigateToTimer) {
-                    navController.navigate(Screen.Timer) { launchSingleTop = true }
-                    this@MainActivity.shouldNavigateToTimer = false
-                } else if (shouldNavigateToRoutines) {
+            LaunchedEffect(shouldNavigateToRoutines) {
+                if (shouldNavigateToRoutines) {
                     navController.navigate(Screen.Routines) { launchSingleTop = true }
-                }
-            }
-
-            var dailyUsageText by remember { mutableStateOf("0m today") }
-
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val todayUsage = ScreenUsageHelper.fetchAppUsageTodayTillNow(usageStatsManager)
-                    val totalUsageMinutes = todayUsage.values.sum() / 60
-                    val hours = totalUsageMinutes / 60
-                    val minutes = totalUsageMinutes % 60
-                    val usageText = when {
-                        hours > 0 && minutes > 0 -> getString(
-                            R.string.hour_min_short_suffix,
-                            hours,
-                            minutes
-                        ) + " " + getString(R.string.today)
-
-                        hours > 0 -> getString(
-                            R.string.hours_short_format,
-                            hours
-                        ) + " " + getString(R.string.today)
-
-                        minutes > 0 -> getString(
-                            R.string.minutes_short_format,
-                            minutes
-                        ) + " " + getString(R.string.today)
-
-                        else -> getString(R.string.less_than_one_minute)
-                    }
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        dailyUsageText = usageText
-                    }
                 }
             }
 
             AntaraalTheme {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    bottomBar = {
-                        AnimatedVisibility(
-                            visible = showBottomBar,
-                            enter = fadeIn() + slideInVertically { it },
-                            exit = fadeOut() + slideOutVertically { it }
-                        ) {
-                            AntaraalBottomNavBar(
-                                selectedItem = selectedNavIndex,
-                                onItemSelected = { index ->
-                                    val options = androidx.navigation.navOptions {
-                                        popUpTo(navController.graph.startDestinationId) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                    when (index) {
-                                        0 -> navController.navigate(Screen.Home) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = false
-                                        }
-
-                                        1 -> navController.navigate(
-                                            Screen.Usage,
-                                            options
-                                        )
-
-                                        2 -> navController.navigate(
-                                            Screen.Timer,
-                                            options
-                                        )
-
-                                        3 -> navController.navigate(
-                                            Screen.Settings,
-                                            options
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    containerColor = MaterialTheme.colorScheme.surface
                 ) { innerPadding ->
                     NavHost(
                         navController = navController,
@@ -297,24 +122,8 @@ class MainActivity: ComponentActivity() {
                     ) {
                         composable<Screen.Home> {
                             HomeContent(
-                                onNavigateToTimer = { navController.navigate(Screen.Timer) },
-                                onNavigateToUsage = { navController.navigate(Screen.Usage) },
                                 onNavigateToRoutines = { navController.navigate(Screen.Routines) },
-                                onNavigateToWhitelist = {
-                                    if (prefs.getBoolean(
-                                            "focus_mode",
-                                            false
-                                        ) && TimerStateManager.state.value.isStrictMode
-                                    ) {
-                                        Toast.makeText(
-                                            baseContext,
-                                            "Wait for focus mode to end",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        navController.navigate(Screen.Whitelist)
-                                    }
-                                },
+                                onNavigateToBlacklist = { navController.navigate(Screen.MindfulLaunchApps) },
                                 onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) },
                                 onNavigateToIntro = {
                                     startActivity(
@@ -325,43 +134,15 @@ class MainActivity: ComponentActivity() {
                                     )
                                 },
                                 onRequestAccessibility = {
-                                    pendingFocusModeStart = true
                                     showAccessibilityDialog.value = true
                                 },
-                                currentTimeLeft = currentTimeLeft,
-                                currentTimerState = currentTimerState,
-                                whitelistedAppsCount = whitelistedCount,
-                                dailyUsageText = dailyUsageText
-                            )
-                        }
-
-                        composable<Screen.Timer> {
-                            TimerContent(
-                                navController = navController,
-                                isTimerRunning = timerState.isRunning,
-                                isPaused = timerState.isPaused,
-                                currentTimeLeft = currentTimeLeft,
-                                currentTimerState = currentTimerState,
-                                isStrictMode = timerState.isStrictMode,
-                                onStartTimer = { config -> startFocusMode(config) },
-                                onPauseTimer = { pauseFocusMode() },
-                                onResumeTimer = { resumeFocusMode() },
-                                onCancelTimer = { cancelFocusMode() },
-                                onRestartTimer = { restartFocusMode() },
-                                onTakeBreak = { takeBreak() }
-                            )
-                        }
-
-                        composable<Screen.Usage> {
-                            UsageScreenWrapper(
-                                context = this@MainActivity,
-                                usageStatsManager = usageStatsManager,
-                                launcherApps = launcherApps,
-                                packageManager = packageManager,
-                                currentPackageName = packageName,
-                                onBackPressed = { navController.popBackStack() },
-                                onAppClick = { appUsageStats ->
-                                    navController.navigate(Screen.DailyLimit(appUsageStats.applicationInfo.packageName))
+                                blacklistedAppsCount = MindfulLaunchManager.getMindfulApps().size,
+                                onNavigateToSettings = { navController.navigate(Screen.Settings) },
+                                onNavigateToUsage = {
+                                    navController.navigate(Screen.Usage)
+                                },
+                                onLongClickUsage = {
+                                    startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
                                 }
                             )
                         }
@@ -436,37 +217,31 @@ class MainActivity: ComponentActivity() {
                             )
                         }
 
-                        composable<Screen.Whitelist> {
-                            WhitelistScreenWrapper(
-                                navController = navController,
+                        composable<Screen.Usage> {
+                            UsageScreenWrapper(
+                                context = this@MainActivity,
+                                usageStatsManager = usageStatsManager,
                                 launcherApps = launcherApps,
                                 packageManager = packageManager,
-                                currentPackageName = packageName
-                            )
-                        }
-
-                        composable<Screen.Settings> {
-                            SettingsContent(onSoundPicker = { launchSoundPicker() })
-                        }
-
-                        composable<Screen.FocusStats> {
-                            FocusStatsScreen(
+                                currentPackageName = packageName,
                                 onBackPressed = { navController.popBackStack() },
-                                onSessionClick = { id ->
-                                    navController.navigate(
-                                        Screen.FocusSessionDetail(
-                                            id
-                                        )
-                                    )
+                                onAppClick = { appUsageStats ->
+                                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.parse("package:${appUsageStats.applicationInfo.packageName}")
+                                    }
+                                    startActivity(intent)
                                 }
                             )
                         }
 
-                        composable<Screen.FocusSessionDetail> { backStackEntry ->
-                            val route = backStackEntry.toRoute<Screen.FocusSessionDetail>()
-                            FocusSessionDetailScreen(
-                                sessionId = route.sessionId,
-                                onBackPressed = { navController.popBackStack() }
+                        composable<Screen.MindfulLaunchApps> {
+                            MindfulLaunchAppsScreen(onBackPressed = { navController.popBackStack() })
+                        }
+
+                        composable<Screen.Settings> {
+                            SettingsContent(
+                                onNavigateToRoutines = { navController.navigate(Screen.Routines) },
+                                onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) }
                             )
                         }
 
@@ -506,121 +281,11 @@ class MainActivity: ComponentActivity() {
         }
     }
 
-    private fun launchSoundPicker() {
-        val intent = Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-            putExtra(
-                android.media.RingtoneManager.EXTRA_RINGTONE_TYPE,
-                android.media.RingtoneManager.TYPE_NOTIFICATION
-            )
-            putExtra(
-                android.media.RingtoneManager.EXTRA_RINGTONE_TITLE,
-                getString(R.string.select_transition_sound)
-            )
-            val currentSound = prefs.getString("pomodoro_sound", null)
-            if (!currentSound.isNullOrEmpty()) {
-                putExtra(
-                    android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                    currentSound.toUri()
-                )
-            }
-        }
-        soundPickerLauncher.launch(intent)
-    }
-
-    private fun startFocusMode(config: TimerConfig) {
-        when (config) {
-            is TimerConfig.Simple -> prefs.edit {
-                putBoolean("focus_mode", true)
-                putBoolean("pomodoro_mode", false)
-                remove("count_up_mode")
-                putLong("focus_time", config.minutes * 60 * 1000L)
-                putBoolean("strict_mode", config.strictMode)
-            }
-
-            is TimerConfig.Pomodoro -> prefs.edit {
-                putBoolean("focus_mode", true)
-                putBoolean("pomodoro_mode", true)
-                putLong("focus_time", config.focusMinutes * 60 * 1000L)
-                putLong("pomodoro_focus_duration", config.focusMinutes * 60 * 1000L)
-                putLong("pomodoro_short_break_duration", config.shortBreakMinutes * 60 * 1000L)
-                putLong("pomodoro_long_break_duration", config.longBreakMinutes * 60 * 1000L)
-                putInt("pomodoro_cycles_before_long_break", config.cycles)
-                putInt("pomodoro_current_cycle", 1)
-                putString("pomodoro_state", "FOCUS")
-                remove("count_up_mode")
-                putBoolean("strict_mode", config.strictMode)
-            }
-
-            is TimerConfig.CountUp -> prefs.edit {
-                putBoolean("focus_mode", true)
-                putBoolean("pomodoro_mode", false)
-                putBoolean("count_up_mode", true)
-                putFloat("count_up_ratio", config.ratio.toFloat())
-                putBoolean("strict_mode", false)
-            }
-        }
-        startForegroundService(Intent(this, FocusModeService::class.java).apply {
-            action = FocusModeService.ACTION_START
-        })
-    }
-
-    private fun pauseFocusMode() {
-        startService(Intent(this, FocusModeService::class.java).apply {
-            action = FocusModeService.ACTION_PAUSE
-        })
-    }
-
-    private fun resumeFocusMode() {
-        startService(Intent(this, FocusModeService::class.java).apply {
-            action = FocusModeService.ACTION_RESUME
-        })
-    }
-
-    private fun restartFocusMode() {
-        startService(Intent(this, FocusModeService::class.java).apply {
-            action = FocusModeService.ACTION_RESTART
-        })
-    }
-
-    private fun takeBreak() {
-        startService(Intent(this, FocusModeService::class.java).apply {
-            action = FocusModeService.ACTION_TAKE_BREAK
-        })
-    }
-
-    private fun cancelFocusMode() {
-        stopService(Intent(this, FocusModeService::class.java))
-        prefs.edit {
-            putBoolean("focus_mode", false)
-            remove("count_up_mode")
-            remove("strict_mode")
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         if (!hasCheckedPermissions && !prefs.getBoolean("first_run", true)) {
             hasCheckedPermissions = true
             checkAndRequestMissingPermissions()
-        }
-        if (pendingFocusModeStart && isAccessibilityServiceEnabledForBlocker()) {
-            pendingFocusModeStart = false
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            unregisterReceiver(timerReceiver)
-        } catch (_: Exception) {
-        }
-        val timerState = TimerStateManager.state.value
-        if (!timerState.isRunning && !timerState.isPaused) {
-            prefs.edit {
-                putBoolean("focus_mode", false)
-                remove("count_up_mode")
-                remove("strict_mode")
-            }
         }
     }
 
@@ -628,93 +293,11 @@ class MainActivity: ComponentActivity() {
         val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
         packageManager.queryIntentActivities(intent, 0).forEach {
             val packageName = it.activityInfo.packageName
-            if (!Whitelist.isWhitelisted(packageName)) Whitelist.whitelist(packageName)
+            val mindfulApps = MindfulLaunchManager.getMindfulApps().toMutableSet()
+            if (!MindfulLaunchManager.isMindfulApp(packageName)) {
+                mindfulApps.add(packageName)
+                MindfulLaunchManager.setMindfulApps(mindfulApps)
+            }
         }
-    }
-}
-
-@Composable
-private fun AntaraalBottomNavBar(
-    selectedItem: Int,
-    onItemSelected: (Int) -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 8.dp, start = 16.dp, end = 16.dp)
-                .navigationBarsPadding(),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomNavItem(
-                icon = Icons.Rounded.Home,
-                label = stringResource(R.string.nav_home),
-                selected = selectedItem == 0,
-                onClick = { onItemSelected(0) }
-            )
-            BottomNavItem(
-                icon = Icons.Rounded.BarChart,
-                label = stringResource(R.string.nav_stats),
-                selected = selectedItem == 1,
-                onClick = { onItemSelected(1) }
-            )
-            BottomNavItem(
-                icon = Icons.Rounded.EmojiNature,
-                label = stringResource(R.string.nav_focus),
-                selected = selectedItem == 2,
-                onClick = { onItemSelected(2) }
-            )
-            BottomNavItem(
-                icon = Icons.Rounded.Settings,
-                label = stringResource(R.string.nav_settings),
-                selected = selectedItem == 3,
-                onClick = { onItemSelected(3) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun BottomNavItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .then(
-                if (selected) {
-                    Modifier
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            RoundedCornerShape(16.dp)
-                        )
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                } else {
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                }
-            )
-    ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            modifier = Modifier.size(24.dp),
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

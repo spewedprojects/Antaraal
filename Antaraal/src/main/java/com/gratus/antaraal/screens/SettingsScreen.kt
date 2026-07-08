@@ -14,7 +14,8 @@ import com.gratus.antaraal.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
-    onSoundPicker: () -> Unit
+    onNavigateToRoutines: () -> Unit,
+    onNavigateToWebsiteBlocklist: () -> Unit
 ) {
     var currentScreen by remember { mutableStateOf<SettingsScreenRoute>(SettingsScreenRoute.Main) }
     val scrollBehavior =
@@ -65,13 +66,12 @@ fun SettingsContent(
             when (screen) {
                 SettingsScreenRoute.Main -> MainSettingsContent(
                     contentPadding = paddingValues,
-                    onNavigate = { currentScreen = it }
+                    onNavigate = { currentScreen = it },
+                    onNavigateToRoutines = onNavigateToRoutines,
+                    onNavigateToWebsiteBlocklist = onNavigateToWebsiteBlocklist
                 )
 
-                SettingsScreenRoute.Pomodoro -> PomodoroSettingsContent(
-                    onBackPressed = { currentScreen = SettingsScreenRoute.Main },
-                    onSoundPicker = onSoundPicker
-                )
+                // Pomodoro removed
 
                 SettingsScreenRoute.Notifications -> NotificationSettingsContent(
                     onBackPressed = { currentScreen = SettingsScreenRoute.Main }

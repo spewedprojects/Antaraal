@@ -285,14 +285,7 @@ class BlockerService: AccessibilityService() {
     }
 
     private fun handleAppBlockCheck(pkg: String) {
-        if (prefs.getBoolean("focus_mode", false)) {
-            if (Whitelist.isWhitelisted(pkg)) return
 
-            FocusStats.recordBlockEvent(pkg, "focus_mode")
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            showFocusModeNotification(pkg)
-            return
-        }
 
         if (MindfulLaunchManager.isEnabled() && MindfulLaunchManager.isMindfulApp(pkg)) {
             if (!MindfulLaunchManager.isCurrentlyUnlocked(pkg)) {
@@ -357,24 +350,7 @@ class BlockerService: AccessibilityService() {
         notificationManager.notify(NotificationHelper.BLOCKER_SUMMARY_ID, summary)
     }
 
-    @SuppressLint("MissingPermission")
-    private fun showFocusModeNotification(pkg: String) {
-        if (!notificationManager.areNotificationsEnabled()) return
-        if (!prefs.getBoolean("focus_reminders", true)) return
-        val appName = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0))
-        } catch (_: PackageManager.NameNotFoundException) {
-            pkg
-        }
-        val notification = NotificationCompat.Builder(this, BLOCKER_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(getString(R.string.distraction_blocked))
-            .setContentText(getString(R.string.you_were_using, appName))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-        notificationManager.notify("focus_$pkg".hashCode(), notification)
-    }
+
 
     override fun onInterrupt() {}
 

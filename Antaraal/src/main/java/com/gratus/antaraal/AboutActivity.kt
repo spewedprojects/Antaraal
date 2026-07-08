@@ -13,8 +13,8 @@ class AboutActivity: ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            _root_ide_package_.com.gratus.antaraal.ui.AntaraalTheme {
-                _root_ide_package_.com.gratus.antaraal.screens.AboutScreen(
+            AntaraalTheme {
+                AboutScreen(
                     onBackPressed = { finish() }
                 )
             }

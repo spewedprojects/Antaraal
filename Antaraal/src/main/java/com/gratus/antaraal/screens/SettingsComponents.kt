@@ -12,6 +12,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gratus.antaraal.R
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 fun SettingsMenuItemRow(
@@ -98,9 +101,10 @@ fun NumberSettingItem(
 
                 Text(
                     text = "$value $suffix",
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.width(74.dp)
+                    modifier = Modifier.fillMaxWidth(0.25f)
                 )
 
                 IconButton(
@@ -114,3 +118,38 @@ fun NumberSettingItem(
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
     )
 }
+
+@Preview(name = "Settings Menu Row")
+@Composable
+fun SettingsMenuItemRowPreview() {
+    val dummyItem = SettingsMenuItem(
+        icon = Icons.Rounded.Notifications,
+        title = "Notifications",
+        subtitle = "Manage alerts and daily reminders",
+        destination = SettingsScreenRoute.Notifications
+    )
+    
+    com.gratus.antaraal.previews.PreviewWrapper {
+        SettingsMenuItemRow(
+            item = dummyItem,
+            index = 0,
+            listSize = 1,
+            onClick = {}
+        )
+    }
+}
+
+@Preview(name = "Number Setting Component")
+@Composable
+fun NumberSettingItemPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper {
+        NumberSettingItem(
+            label = "Mindful duration",
+            value = 5,
+            range = 1..30,
+            suffix = "sec",
+            onValueChange = {}
+        )
+    }
+}
+

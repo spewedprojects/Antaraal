@@ -57,6 +57,10 @@ fun Context.hasNotificationPermission(): Boolean {
     }
 }
 
+fun Context.hasOverlayPermission(): Boolean {
+    return Settings.canDrawOverlays(this)
+}
+
 fun Context.isBatteryOptimizationDisabled(): Boolean {
     val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
     return powerManager.isIgnoringBatteryOptimizations(packageName)
@@ -67,7 +71,8 @@ enum class PermissionType {
     USAGE_STATS,
     NOTIFICATION,
     BATTERY_OPTIMIZATION,
-    DND
+    DND,
+    OVERLAY
 }
 
 data class PermissionStatus(
@@ -120,12 +125,24 @@ fun Context.checkAllPermissions(): List<PermissionStatus> {
 
     permissions.add(
         PermissionStatus(
+            type = PermissionType.OVERLAY,
+            isGranted = hasOverlayPermission(),
+            title = getString(R.string.overlay_permission),
+            description = getString(R.string.overlay_permission_description)
+        )
+    )
+
+    // DND is commented out to avoid interrupting app usage as requested
+    /*
+    permissions.add(
+        PermissionStatus(
             type = PermissionType.DND,
             isGranted = hasDndPermission(),
             title = getString(R.string.enable_dnd),
             description = getString(R.string.dnd_description)
         )
     )
+    */
 
     return permissions
 }

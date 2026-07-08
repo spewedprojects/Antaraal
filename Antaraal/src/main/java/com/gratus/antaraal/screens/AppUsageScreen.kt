@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -469,3 +470,57 @@ private fun UsageIconRing(icon: androidx.compose.ui.graphics.ImageBitmap, progre
         )
     }
 }
+
+@Preview(name = "App Usage Screen", showSystemUi = true)
+@Composable
+fun AppUsageScreenPreview() {
+    val context = LocalContext.current
+    
+    val dummyViewModel = remember {
+        AppUsageViewModel(
+            context = context,
+            usageStatsManager = null,
+            launcherApps = null,
+            packageManager = context.packageManager,
+            packageName = context.packageName,
+            skipInit = true
+        ).apply {
+            val dummyStats = listOf(
+                AppUsageStats(android.content.pm.ApplicationInfo().apply { packageName = "com.android.chrome" }, "Google Chrome", 120 * 60_000L),
+                AppUsageStats(android.content.pm.ApplicationInfo().apply { packageName = "com.whatsapp" }, "WhatsApp", 85 * 60_000L),
+                AppUsageStats(android.content.pm.ApplicationInfo().apply { packageName = "com.instagram.android" }, "Instagram", 45 * 60_000L),
+                AppUsageStats(android.content.pm.ApplicationInfo().apply { packageName = "com.google.android.youtube" }, "YouTube", 30 * 60_000L)
+            )
+            val dummyWeekly = listOf(
+                WeeklyUsageData("Mon", 2.5f),
+                WeeklyUsageData("Tue", 4.0f),
+                WeeklyUsageData("Wed", 1.2f),
+                WeeklyUsageData("Thu", 5.5f),
+                WeeklyUsageData("Fri", 3.0f),
+                WeeklyUsageData("Sat", 0.5f),
+                WeeklyUsageData("Sun", 2.0f)
+            )
+            setDummyData(dummyStats, dummyWeekly, 120 * 60_000L)
+        }
+    }
+
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        AppUsageScreen(
+            viewModel = dummyViewModel,
+            onBackPressed = {},
+            onAppClick = {}
+        )
+    }
+}
+
+@Preview(name = "Range Button Group")
+@Composable
+fun RangeButtonGroupPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper {
+        RangeButtonGroup(
+            selectedRange = UsageRange.TODAY,
+            onSelectionChange = {}
+        )
+    }
+}
+

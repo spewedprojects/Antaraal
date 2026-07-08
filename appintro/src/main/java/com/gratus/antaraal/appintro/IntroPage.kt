@@ -26,5 +26,6 @@ data class IntroPage(
     val illustration: (@Composable () -> Unit)? = null,
     val customContent: (@Composable () -> Unit)? = null,
     val onNext: (() -> Boolean)? = null,
-    val painter: Painter? = null
+    val painter: Painter? = null,
+    val permissionStatus: (() -> Boolean)? = null
 )

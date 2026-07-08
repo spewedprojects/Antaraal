@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,12 +124,23 @@ fun AppInfoCard() {
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
             ) {
-                Text(
-                    text = stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "A Fork",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                    )
+                    Text(
+                        text = "4.3.0+fork_v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+            }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -184,7 +196,7 @@ fun DeveloperCard() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Pranav Purwar",
+                            text = "Spewed Projects",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -197,7 +209,12 @@ fun DeveloperCard() {
                         )
                     }
                     Text(
-                        text = stringResource(R.string.developer_label),
+                        text = "Maintains this Fork",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                    )
+                    Text(
+                        text = "Not a " + stringResource(R.string.developer_label),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
                     )
@@ -283,49 +300,49 @@ fun SupportCard() {
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.support_development),
+                        text = "Pranav Purwar",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                     Text(
-                        text = stringResource(R.string.support_description_short),
+                        text = "Original Developer",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(0.dp))
 
-            Button(
-                onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        "https://PranavPurwar.github.io/donate.html".toUri()
-                    )
-                    context.startActivity(intent)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error
-                ),
-                shapes = ButtonDefaults.shapes()
-            ) {
-                Icon(
-                    Icons.Default.Favorite,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    stringResource(R.string.donate),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+//            Button(
+//                onClick = {
+//                    val intent = Intent(
+//                        Intent.ACTION_VIEW,
+//                        "https://PranavPurwar.github.io/donate.html".toUri()
+//                    )
+//                    context.startActivity(intent)
+//                },
+//                modifier = Modifier
+//                    .fillMaxWidth()
+//                    .height(52.dp),
+//                colors = ButtonDefaults.buttonColors(
+//                    containerColor = MaterialTheme.colorScheme.error
+//                ),
+//                shapes = ButtonDefaults.shapes()
+//            ) {
+//                Icon(
+//                    Icons.Default.Favorite,
+//                    contentDescription = null,
+//                    modifier = Modifier.size(20.dp)
+//                )
+//                Spacer(modifier = Modifier.width(8.dp))
+//                Text(
+//                    "Donate to Original work",
+//                    style = MaterialTheme.typography.titleMedium,
+//                    fontWeight = FontWeight.SemiBold
+//                )
+//            }
         }
     }
 }
@@ -343,13 +360,13 @@ fun LinksSection() {
         )
 
         LinkCard(
-            title = stringResource(R.string.discord_community),
-            icon = Discord,
+            title = "Original app Source Code",
+            icon = Icons.Outlined.Code,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val intent = Intent(
                     Intent.ACTION_VIEW,
-                    "https://discord.gg/46wCMRVAre".toUri()
+                    "https://github.com/PranavPurwar/Reef".toUri()
                 )
                 context.startActivity(intent)
             }
@@ -366,7 +383,7 @@ fun LinksSection() {
                 onClick = {
                     val intent = Intent(
                         Intent.ACTION_VIEW,
-                        "https://github.com/PranavPurwar/Reef".toUri()
+                        "https://github.com/spewedprojects/Antaraal".toUri()
                     )
                     context.startActivity(intent)
                 }
@@ -379,7 +396,7 @@ fun LinksSection() {
                 onClick = {
                     val intent = Intent(
                         Intent.ACTION_VIEW,
-                        "https://github.com/PranavPurwar/Reef/issues".toUri()
+                        "https://github.com/spewedprojects/Antaraal/issues".toUri()
                     )
                     context.startActivity(intent)
                 }
@@ -451,3 +468,22 @@ fun FooterText() {
         )
     }
 }
+
+@Preview(name = "About Screen - Light Theme", showSystemUi = true,
+    device = "spec:width=1080px,height=2340px,dpi=380"
+)
+@Composable
+fun AboutScreenPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = false) {
+        AboutScreen(onBackPressed = {})
+    }
+}
+
+@Preview(name = "About Screen - Dark Theme", showSystemUi = true)
+@Composable
+fun AboutScreenDarkPreview() {
+    com.gratus.antaraal.previews.PreviewWrapper(darkTheme = true) {
+        AboutScreen(onBackPressed = {})
+    }
+}
+

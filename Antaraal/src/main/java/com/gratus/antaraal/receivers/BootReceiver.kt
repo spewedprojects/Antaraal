@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.edit
 import com.gratus.antaraal.accessibility.BlockerService
-import com.gratus.antaraal.accessibility.FocusModeService
 import com.gratus.antaraal.services.routines.RoutineAlarmScheduler
 import com.gratus.antaraal.services.routines.RoutineSessionManager
 import com.gratus.antaraal.util.NotificationHelper
@@ -39,9 +38,6 @@ class BootReceiver: BroadcastReceiver() {
                     com.gratus.antaraal.routine.Routines.getAll()
                 )
 
-                if (prefs.getBoolean("daily_summary", false)) {
-                    DailySummaryScheduler.scheduleDailySummary(safeContext)
-                }
 
                 if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                     prefs.edit { putBoolean("show_dialog", true) }
@@ -60,8 +56,8 @@ class BootReceiver: BroadcastReceiver() {
             }
         }
 
-        if (prefs.getBoolean("focus_mode", false)) {
-            val serviceIntent = Intent(context, FocusModeService::class.java)
+        if (prefs.getBoolean("mindful_launch_enabled", false) && android.provider.Settings.canDrawOverlays(context)) {
+            val serviceIntent = Intent(context, com.gratus.usagepeek.OverlayService::class.java)
             context.startForegroundService(serviceIntent)
         }
     }

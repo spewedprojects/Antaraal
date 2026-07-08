@@ -7,9 +7,7 @@ plugins {
 
 android {
     namespace = "com.gratus.antaraal.appintro"
-    compileSdk {
-        version = release(37)
-    }
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26

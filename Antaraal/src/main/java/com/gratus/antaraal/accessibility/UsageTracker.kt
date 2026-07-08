@@ -26,7 +26,7 @@ object UsageTracker {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val limitWarningsEnabled = prefs.getBoolean("limit_warnings", true)
 
-        // Routine limits are always enforced — whitelist does not bypass them
+        // Routine limits are always enforced — blacklist does not bypass them
         RoutineSessionManager.getLimitMs(packageName)?.let { limitMs ->
             val usageMs = RoutineSessionManager.getUsageMs(context, packageName)
 
@@ -46,8 +46,8 @@ object UsageTracker {
             }
         }
 
-        // Whitelist bypasses daily limits only
-        if (Whitelist.isWhitelisted(packageName)) return BlockReason.NONE
+        // Mindful Apps bypasses daily limits only
+        if (MindfulLaunchManager.isMindfulApp(packageName)) return BlockReason.NONE
 
         // Check daily limits
         if (AppLimits.hasLimit(packageName)) {

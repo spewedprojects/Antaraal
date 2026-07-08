@@ -35,10 +35,10 @@ jobs:
         uses: actions/upload-artifact@v4.6.2
         with:
           name: app-debug
-          path: Reef/build/outputs/apk/debug
+          path: Antaraal/build/outputs/apk/debug
 
       - name: Upload release apks
         uses: actions/upload-artifact@v4.6.2
         with:
           name: app-release
-          path: Reef/build/outputs/apk/release
+          path: Antaraal/build/outputs/apk/release

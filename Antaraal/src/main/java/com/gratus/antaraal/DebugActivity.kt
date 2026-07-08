@@ -24,7 +24,7 @@ class DebugActivity: ComponentActivity() {
         val stack = intent.getStringExtra("error") ?: return
 
         setContent {
-            _root_ide_package_.com.gratus.antaraal.ui.AntaraalTheme {
+            AntaraalTheme {
                 val clipboard = LocalClipboard.current
 
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
