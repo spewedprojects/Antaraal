@@ -73,6 +73,7 @@ class OverlayService : Service() {
     private var currentPackage = ""
     private var sessionStart   = 0L
     private var sessionCommitted = false
+    private var timerRunning = false
 
     // ---------- Place 1 (corrected) : paste immediately AFTER `private var sessionCommitted = false` ----------
 
@@ -270,8 +271,10 @@ class OverlayService : Service() {
             } catch (e: Exception) {
                 Log.e("OverlayService", "Failed to sync usage history on start", e)
             }
-            startTimerLoop()
         }
+
+        startTimerLoop()
+        bubbleView.isVisible = false
 
 
         // ---------- 3) drag handling --------------
@@ -322,7 +325,8 @@ class OverlayService : Service() {
     }
 
     private fun startTimerLoop() {
-        if (serviceScope.coroutineContext[Job]?.children?.any { it.isActive } == true) return
+        if (timerRunning) return
+        timerRunning = true
         val usageStats = getSystemService(UsageStatsManager::class.java)
 
         serviceScope.launch {
