@@ -54,6 +54,31 @@ class MainActivity: ComponentActivity() {
             val currentDestination = navBackStackEntry?.destination
             val showAccessibilityDialog = remember { mutableStateOf(false) }
 
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var hasUnlockedChallengeThisSession by remember { mutableStateOf(false) }
+            var requireGateNow by remember { mutableStateOf(AppLockManager.shouldGateAppNow()) }
+            var lockResetNonce by remember { mutableIntStateOf(0) }
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    when (event) {
+                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                            if (!hasUnlockedChallengeThisSession) {
+                                requireGateNow = AppLockManager.shouldGateAppNow()
+                            }
+                        }
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                            hasUnlockedChallengeThisSession = false
+                            requireGateNow = AppLockManager.shouldGateAppNow()
+                            lockResetNonce++
+                        }
+                        else -> {}
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
             LaunchedEffect(shouldNavigateToRoutines) {
                 if (shouldNavigateToRoutines) {
                     navController.navigate(Screen.Routines) { launchSingleTop = true }
@@ -61,6 +86,16 @@ class MainActivity: ComponentActivity() {
             }
 
             AntaraalTheme {
+                if (requireGateNow && !hasUnlockedChallengeThisSession) {
+                    key(lockResetNonce) {
+                        AppLockGateScreen(
+                            onUnlocked = {
+                                hasUnlockedChallengeThisSession = true
+                                requireGateNow = false
+                            }
+                        )
+                    }
+                } else {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.surface
@@ -120,10 +155,19 @@ class MainActivity: ComponentActivity() {
                         }
                     ) {
                         composable<Screen.Home> {
+                            val guardProtectedAction: (() -> Unit) -> Unit = { action ->
+                                if (AppLockManager.shouldGateAppNow() && !hasUnlockedChallengeThisSession) {
+                                    requireGateNow = true
+                                    lockResetNonce++
+                                } else {
+                                    action()
+                                }
+                            }
+
                             HomeContent(
-                                onNavigateToRoutines = { navController.navigate(Screen.Routines) },
-                                onNavigateToBlacklist = { navController.navigate(Screen.MindfulLaunchApps) },
-                                onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) },
+                                onNavigateToRoutines = { guardProtectedAction { navController.navigate(Screen.Routines) } },
+                                onNavigateToBlacklist = { guardProtectedAction { navController.navigate(Screen.MindfulLaunchApps) } },
+                                onNavigateToWebsiteBlocklist = { guardProtectedAction { navController.navigate(Screen.WebsiteBlocklist) } },
                                 onNavigateToIntro = {
                                     startActivity(
                                         Intent(
@@ -136,12 +180,26 @@ class MainActivity: ComponentActivity() {
                                     showAccessibilityDialog.value = true
                                 },
                                 blacklistedAppsCount = MindfulLaunchManager.getMindfulApps().size,
-                                onNavigateToSettings = { navController.navigate(Screen.Settings) },
+                                onNavigateToSettings = { guardProtectedAction { navController.navigate(Screen.Settings) } },
                                 onNavigateToUsage = {
                                     navController.navigate(Screen.Usage)
                                 },
                                 onLongClickUsage = {
                                     startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+                                },
+                                onBeforeDisableMindfulLaunch = {
+                                    if (AppLockManager.isLockEnabled() && !hasUnlockedChallengeThisSession) {
+                                        requireGateNow = true
+                                        lockResetNonce++
+                                        false
+                                    } else {
+                                        true
+                                    }
+                                },
+                                onMindfulLaunchStateChanged = { enabled ->
+                                    if (!enabled) {
+                                        requireGateNow = false
+                                    }
                                 }
                             )
                         }
@@ -275,6 +333,7 @@ class MainActivity: ComponentActivity() {
                             }
                         )
                     }
+                }
                 }
             }
         }

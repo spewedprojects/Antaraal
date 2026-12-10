@@ -21,94 +21,132 @@ package com.gratus.usagepeek
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
-import android.view.*
+import android.util.Log
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
-import kotlinx.coroutines.Dispatchers
-import android.app.usage.UsageEvents
-import android.util.Log
 import androidx.core.view.isVisible
+import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.gratus.antaraal.R
+import com.gratus.antaraal.util.MindfulLaunchManager
+import com.gratus.antaraal.util.ScreenUsageHelper
 import com.gratus.usagepeek.data.AppEntity
+import com.gratus.usagepeek.data.DailyTotalEntity
+import com.gratus.usagepeek.data.ResetWorker
 import com.gratus.usagepeek.data.UsageDao
 import com.gratus.usagepeek.data.UsageDb
-import com.gratus.usagepeek.data.ResetWorker
-import kotlinx.coroutines.*                        // NEW
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import java.text.SimpleDateFormat
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap     // NEW
+import java.time.ZoneId
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import com.gratus.antaraal.R
-import com.gratus.antaraal.util.ScreenUsageHelper
-
 
 class OverlayService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val usageTotals   = ConcurrentHashMap<String, Long>()   // seconds today per package
+    private val usageTotals = ConcurrentHashMap<String, Long>() // seconds today per package
     private lateinit var windowManager: WindowManager
     private lateinit var bubbleView: View
     private var initialX = 0
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
-    // Room database related
+
     private lateinit var dao: UsageDao
-    private var lastStartTs = System.currentTimeMillis()
+    private val sessionLock = Any()
     private var currentPackage = ""
-    private var sessionStart   = 0L
-    private var sessionCommitted = false
+    private var currentClass = ""
+    private var sessionStart = 0L
     private var timerRunning = false
+    @Volatile
+    private var currentTrackedDate = formatDate(System.currentTimeMillis())
 
-    // ---------- Place 1 (corrected) : paste immediately AFTER `private var sessionCommitted = false` ----------
-
-    // ... existing variables ...
-    private lateinit var powerManager: android.os.PowerManager
+    private lateinit var powerManager: PowerManager
+    @Volatile
     private var isScreenOn = true
 
-    // Receiver to handle Screen ON/OFF events
-    private val screenReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+    private val systemEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                android.content.Intent.ACTION_SCREEN_OFF -> {
+                Intent.ACTION_SCREEN_OFF -> {
                     isScreenOn = false
-                    // Force commit current session immediately when screen goes dark
-                    serviceScope.launch {
-                        // The loop is paused, so we manually trigger a cleanup/commit here if needed
-                        // or just let the next loop iteration handle the pause logic
-                    }
                 }
-                android.content.Intent.ACTION_SCREEN_ON -> {
+                Intent.ACTION_SCREEN_ON -> {
                     isScreenOn = true
-                    // Reset lastStartTs or wake up logic if needed
+                }
+                Intent.ACTION_DATE_CHANGED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> {
+                    val now = System.currentTimeMillis()
+                    val today = formatDate(now)
+                    if (today != currentTrackedDate) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            handleDateRollover(today, now)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private val prefs by lazy { createDeviceProtectedStorageContext().getSharedPreferences("prefs", MODE_PRIVATE) }
+    private val prefs by lazy {
+        createDeviceProtectedStorageContext().getSharedPreferences("prefs", MODE_PRIVATE)
+    }
 
     companion object {
-        // if monotonic gap > this, we treat previous session as interrupted/rebooted
         private const val MONO_GAP_THRESHOLD_MS = 120_000L
-        private val DATE_FMT = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        private const val SYSTEM_RECONCILE_INTERVAL_TICKS = 30
+        private const val ACCESSIBILITY_CHECK_INTERVAL_TICKS = 60
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning
+
+        private fun formatDate(millis: Long): String {
+            return Instant.ofEpochMilli(millis)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .toString()
+        }
+
+        private fun startOfDayMillis(millis: Long): Long {
+            val cal = Calendar.getInstance().apply { timeInMillis = millis }
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
     }
 
     private fun saveSessionState(pkg: String, startWall: Long, startMono: Long) {
@@ -128,90 +166,184 @@ class OverlayService : Service() {
     }
 
     /**
-     * Commit a session safely: splits across midnight if needed, inserts SessionEntity
-     * and upserts daily totals. Runs DB ops on IO dispatcher.
+     * Atomically claims and clears the current active session so it can never be flushed twice
+     * (e.g., when both onDestroy and coroutine finally run).
      */
-    private fun commitSession(packageName: String, startWall: Long, endWall: Long) {
-        if (packageName.isBlank() || endWall <= startWall) {
+    private fun takeActiveSessionSnapshot(endWall: Long): Triple<String, Long, Long>? {
+        synchronized(sessionLock) {
+            val pkg = currentPackage
+            val start = sessionStart
+            currentPackage = ""
+            currentClass = ""
+            sessionStart = 0L
             clearSessionState()
-            return
+            if (pkg.isBlank() || start <= 0L || endWall <= start) {
+                return null
+            }
+            return Triple(pkg, start, endWall)
+        }
+    }
+
+    private suspend fun persistSessionToDb(packageName: String, startWall: Long, endWall: Long) {
+        if (packageName.isBlank() || endWall <= startWall) return
+        val startDay = formatDate(startWall)
+        val endDay = formatDate(endWall)
+        val usm = getSystemService(UsageStatsManager::class.java)
+
+        try {
+            dao.ensureAppRow(AppEntity(packageName, packageName))
+            if (startDay == endDay) {
+                syncSinglePackageForDay(packageName, startDay, startWall, endWall, usm)
+            } else {
+                val midnight = startOfDayMillis(endWall)
+                if (midnight > startWall) {
+                    syncSinglePackageForDay(packageName, startDay, startWall, midnight - 1, usm)
+                }
+                if (endWall > midnight) {
+                    syncSinglePackageForDay(packageName, endDay, midnight, endWall, usm)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("OverlayService", "persistSessionToDb error", e)
+        }
+    }
+
+    /**
+     * Writes authoritative cumulative usage for [packageName] on [dateStr] so DB totals never
+     * double-count on top of rows synced by ScreenUsageHelper.syncUsageHistory.
+     */
+    private suspend fun syncSinglePackageForDay(
+        packageName: String,
+        dateStr: String,
+        windowStart: Long,
+        windowEnd: Long,
+        usm: UsageStatsManager?
+    ) {
+        val dayStart = startOfDayMillis(windowStart)
+        val sysSecs = if (usm != null) {
+            val sysMs = ScreenUsageHelper.fetchUsageInMs(usm, dayStart, windowEnd, packageName)[packageName] ?: 0L
+            (sysMs / 1000L).toInt().coerceIn(0, 86_400)
+        } else {
+            0
         }
 
-        val startDay = DATE_FMT.format(java.util.Date(startWall))
-        val endDay = DATE_FMT.format(java.util.Date(endWall))
+        val trackedSecs = if (dateStr == currentTrackedDate) {
+            (usageTotals[packageName] ?: 0L).toInt().coerceIn(0, 86_400)
+        } else {
+            ((windowEnd - windowStart) / 1000L).toInt().coerceIn(0, 86_400)
+        }
 
-        // use IO dispatcher for DB ops
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                // ensure app row exists
-                dao.ensureAppRow(com.gratus.usagepeek.data.AppEntity(packageName, packageName))
+        // System event stream is authoritative when non-zero; otherwise fall back to tracked seconds.
+        val resolvedSecs = if (sysSecs > 0) sysSecs else trackedSecs
+        if (dateStr == currentTrackedDate && sysSecs > 0) {
+            usageTotals[packageName] = sysSecs.toLong()
+        }
+        if (resolvedSecs <= 0) return
 
-                if (startDay == endDay) {
-                    val duration = ((endWall - startWall) / 1000).toInt().coerceAtLeast(0)
-                    if (duration > 0) {
+        val existing = dao.totalsForDate(dateStr).firstOrNull { it.packageName == packageName }
+        if (existing != null) {
+            dao.updateSeconds(packageName, dateStr, resolvedSecs)
+        } else {
+            dao.insertDaily(
+                DailyTotalEntity(
+                    packageName = packageName,
+                    date = dateStr,
+                    seconds = resolvedSecs,
+                    openCount = 1,
+                    minSession = resolvedSecs,
+                    maxSession = resolvedSecs,
+                    avgSession = resolvedSecs.toFloat()
+                )
+            )
+        }
+    }
 
-                        dao.upsertDaily(packageName, startDay, duration)
-                    }
+    private suspend fun handleDateRollover(newDate: String, nowWall: Long) {
+        val prevSnapshot: Triple<String, Long, Long>?
+        val continuingPkg: String
+        val continuingCls: String
+
+        synchronized(sessionLock) {
+            if (currentTrackedDate == newDate) return
+            continuingPkg = currentPackage
+            continuingCls = currentClass
+            val prevStart = sessionStart
+            currentTrackedDate = newDate
+            usageTotals.clear()
+
+            if (continuingPkg.isNotBlank() && prevStart > 0L && isScreenOn) {
+                prevSnapshot = Triple(continuingPkg, prevStart, nowWall)
+                sessionStart = nowWall
+                saveSessionState(continuingPkg, sessionStart, SystemClock.elapsedRealtime())
+            } else {
+                prevSnapshot = if (continuingPkg.isNotBlank() && prevStart > 0L) {
+                    Triple(continuingPkg, prevStart, nowWall)
                 } else {
-                    // compute midnight millis for the start of endDay using java.util.Calendar to avoid import conflicts
-                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = endWall }
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    cal.set(java.util.Calendar.MINUTE, 0)
-                    cal.set(java.util.Calendar.SECOND, 0)
-                    cal.set(java.util.Calendar.MILLISECOND, 0)
-                    val midnight = cal.timeInMillis // midnight at start of endDay
-
-                    val firstDur = ((midnight - startWall) / 1000).toInt().coerceAtLeast(0)
-                    val secondDur = ((endWall - midnight) / 1000).toInt().coerceAtLeast(0)
-
-                    if (firstDur > 0) {
-
-                        dao.upsertDaily(packageName, startDay, firstDur)
-                    }
-                    if (secondDur > 0) {
-
-                        dao.upsertDaily(packageName, endDay, secondDur)
-                    }
+                    null
                 }
-            } catch (e: Exception) {
-                android.util.Log.e("OverlayService", "commitSession DB error", e)
-            } finally {
+                currentPackage = ""
+                currentClass = ""
+                sessionStart = 0L
                 clearSessionState()
             }
         }
+
+        if (prevSnapshot != null) {
+            persistSessionToDb(prevSnapshot.first, prevSnapshot.second, prevSnapshot.third)
+        }
+
+        val usm = getSystemService(UsageStatsManager::class.java)
+        if (usm != null) {
+            reconcileTodayFromSystem(usm)
+        }
     }
-// ---------- end corrected Place 1 ----------
+
+    private fun reconcileTodayFromSystem(usm: UsageStatsManager) {
+        try {
+            val todayMap = ScreenUsageHelper.fetchAppUsageTodayTillNow(usm)
+            for ((pkg, secs) in todayMap) {
+                if (secs >= 0L) {
+                    usageTotals[pkg] = secs.coerceAtMost(86_400L)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("OverlayService", "Failed to reconcile today usage from system", e)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
-        powerManager = getSystemService(android.os.PowerManager::class.java)
+        currentTrackedDate = formatDate(System.currentTimeMillis())
+        powerManager = getSystemService(PowerManager::class.java)
         isScreenOn = powerManager.isInteractive
 
-        // Register Screen receiver
-        val filter = android.content.IntentFilter().apply {
-            addAction(android.content.Intent.ACTION_SCREEN_OFF)
-            addAction(android.content.Intent.ACTION_SCREEN_ON)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
-        registerReceiver(screenReceiver, filter)
+        registerReceiver(systemEventReceiver, filter)
 
-        // ---------- 1) notification FIRST ----------
         createNotificationChannelIfNeeded()
         val notif = NotificationCompat.Builder(this, "overlay")
             .setSmallIcon(R.drawable.ic_stat_usagepeek)
             .setContentTitle("UsagePeek running")
             .setOngoing(true)
             .build()
-        startForeground(1, notif)                 // ← must happen ≤5 s
-        // ---------- 2) set up window & view -------
+        startForeground(1, notif)
+
         windowManager = getSystemService()!!
-        bubbleView = LayoutInflater.from(this)
-            .inflate(R.layout.overlay_bubble, null)
+        bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+        bubbleView.isVisible = false
 
         dao = UsageDb.get(this).dao()
-        // ---------- Place 2: restore saved session (paste right after `dao = UsageDb.get(this).dao()`) ----------
+
+        // Recover interrupted session safely without double-crediting
         run {
             val savedPkg = prefs.getString("session_pkg", "") ?: ""
             val savedStartWall = prefs.getLong("session_start_wall", 0L)
@@ -223,61 +355,52 @@ class OverlayService : Service() {
                 val monoDiff = nowMono - savedStartMono
 
                 if (monoDiff > MONO_GAP_THRESHOLD_MS || nowMono < savedStartMono) {
-                    // Long gap detected (possible reboot / forced-stop). Commit a minimal safe credit
-                    val approxEnd = savedStartWall + 1000L
-                    val duration = ((approxEnd - savedStartWall) / 1000).toInt()
-                    if (duration > 0) {
-                        val date = DATE_FMT.format(java.util.Date(savedStartWall))
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                            try {
-                                dao.ensureAppRow(com.gratus.usagepeek.data.AppEntity(savedPkg, savedPkg))
-
-                                dao.upsertDaily(savedPkg, date, duration)
-                            } catch (e: Exception) {
-                                android.util.Log.e("OverlayService", "recover commit error", e)
-                            } finally {
-                                clearSessionState()
-                            }
+                    clearSessionState()
+                } else {
+                    val restoredStartWall = nowWall - monoDiff
+                    if (formatDate(restoredStartWall) == currentTrackedDate) {
+                        synchronized(sessionLock) {
+                            sessionStart = restoredStartWall
+                            currentPackage = savedPkg
+                            saveSessionState(currentPackage, sessionStart, nowMono)
                         }
                     } else {
                         clearSessionState()
                     }
-                } else {
-                    // treat as continuation: reconstruct wall-clock start from monotonic offset
-                    val restoredStartWall = nowWall - monoDiff
-                    sessionStart = restoredStartWall
-                    currentPackage = savedPkg
-                    sessionCommitted = false
-                    saveSessionState(currentPackage, sessionStart, SystemClock.elapsedRealtime())
                 }
             }
         }
-// ---------- end Place 2 ----------
 
         serviceScope.launch(Dispatchers.IO) {
             try {
                 val usageStats = getSystemService(UsageStatsManager::class.java)
+                val today = currentTrackedDate
+
+                // 1. Seed today immediately from system stats (fast) + DB fallback
+                if (usageStats != null) {
+                    reconcileTodayFromSystem(usageStats)
+                }
+                if (usageTotals.isEmpty()) {
+                    val totals = dao.totalsForDate(today)
+                    for (row in totals) {
+                        usageTotals[row.packageName] = row.seconds.toLong()
+                    }
+                }
+
+                // 2. Sync full 8-day history in background
                 if (usageStats != null) {
                     ScreenUsageHelper.syncUsageHistory(this@OverlayService, usageStats, dao)
+                    reconcileTodayFromSystem(usageStats)
                 }
 
-                val today = DATE_FMT.format(java.util.Date(System.currentTimeMillis()))
-                val totals = dao.totalsForDate(today)
-                for (row in totals) {
-                    usageTotals[row.packageName] = row.seconds.toLong()
-                }
-
-                dao.checkpointDb(androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)"))
+                dao.checkpointDb(SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)"))
             } catch (e: Exception) {
                 Log.e("OverlayService", "Failed to sync usage history on start", e)
             }
         }
 
         startTimerLoop()
-        bubbleView.isVisible = false
 
-
-        // ---------- 3) drag handling --------------
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -285,11 +408,11 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        )
-        params.x = 0
-        params.y = 200
+        ).apply {
+            x = 0
+            y = 200
+        }
 
-        // Schedule it (reset-worker) once per day.
         val request = PeriodicWorkRequestBuilder<ResetWorker>(1, TimeUnit.DAYS)
             .setInitialDelay(
                 Duration.between(
@@ -300,7 +423,6 @@ class OverlayService : Service() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("daily-reset", ExistingPeriodicWorkPolicy.KEEP, request)
-
 
         bubbleView.setOnTouchListener { _, event ->
             when (event.action) {
@@ -330,76 +452,113 @@ class OverlayService : Service() {
         val usageStats = getSystemService(UsageStatsManager::class.java)
 
         serviceScope.launch {
+            var tickCounter = 0
+            var accessibilityTickCounter = 0
             try {
                 while (isActive) {
-                    // 1. BATTERY SAVER: specific check for screen state
-                    if (!isScreenOn) {
-                        // If screen is off, we are definitely NOT using any app.
-                        // Commit any open session and wait.
-                        if (currentPackage.isNotBlank()) {
-                            val nowWall = System.currentTimeMillis()
-                            commitSession(currentPackage, sessionStart, nowWall)
-                            currentPackage = ""
-                            sessionStart = 0L
-                            sessionCommitted = false
-                            clearSessionState()
+                    val now = System.currentTimeMillis()
+                    val today = formatDate(now)
+                    if (today != currentTrackedDate) {
+                        withContext(Dispatchers.IO) {
+                            handleDateRollover(today, now)
+                        }
+                    }
 
+                    if (!isScreenOn) {
+                        val snapshot = takeActiveSessionSnapshot(now)
+                        if (snapshot != null) {
+                            withContext(Dispatchers.IO) {
+                                persistSessionToDb(snapshot.first, snapshot.second, snapshot.third)
+                            }
                             withContext(Dispatchers.Main) { bubbleView.isVisible = false }
                         }
-
-                        // Sleep for a long time or until screen turns on.
-                        // checking every 2 seconds is low cost if just checking a boolean
                         delay(2000)
                         continue
                     }
 
-                    // 2. RETRIEVE PACKAGE (Logic Fixed)
-                    // We pass 'currentPackage' as the default. If queryEvents finds nothing
-                    // (e.g. user watching a movie), it returns 'currentPackage' instead of empty.
-                    val nowPkg = getForegroundPackageOptimized(usageStats, currentPackage)
-                    val now    = System.currentTimeMillis()
+                    val (nowPkg, nowCls) = getForegroundComponentOptimized(
+                        usageStats,
+                        currentPackage,
+                        currentClass
+                    )
 
-                    // ... [The rest of your original logic stays mostly the same] ...
+                    var snapshotToCommit: Triple<String, Long, Long>? = null
+                    var newlyEnteredMindfulPkg: String? = null
 
-                    if (currentPackage.isBlank()) {
-                        currentPackage = nowPkg
-                        sessionStart   = now
-                    }
-
-                    if (nowPkg == currentPackage && nowPkg.isNotBlank()) {
-                        // LOGIC: App matches, increment time
-                        usageTotals.merge(nowPkg, 1L) { a, b -> a + b }
-
-                        val durationSoFar = ((now - sessionStart) / 1000).toInt()
-
-                        // Commit initial "credit" after 5 seconds
-                        if (!sessionCommitted && durationSoFar >= 5) {
-                            // ... [Your existing DB insert logic] ...
-                            sessionCommitted = true
-                        }
-                    } else if (nowPkg != currentPackage) {
-                        // LOGIC: App changed
-                        val nowWall = System.currentTimeMillis()
-                        if (currentPackage.isNotBlank() && sessionStart > 0L) {
-                            commitSession(currentPackage, sessionStart, nowWall)
-                        } else {
-                            clearSessionState()
-                        }
-
-                        currentPackage = ""
-                        sessionStart = 0L
-                        sessionCommitted = false
-
-                        if (nowPkg.isNotBlank()) {
+                    synchronized(sessionLock) {
+                        if (currentPackage.isBlank() && nowPkg.isNotBlank()) {
                             currentPackage = nowPkg
-                            sessionStart = nowWall
+                            currentClass = nowCls
+                            sessionStart = now
                             saveSessionState(currentPackage, sessionStart, SystemClock.elapsedRealtime())
+                            if (MindfulLaunchManager.isMindfulApp(nowPkg)) {
+                                newlyEnteredMindfulPkg = nowPkg
+                            }
+                        } else if (nowPkg == currentPackage && nowPkg.isNotBlank()) {
+                            currentClass = nowCls.ifBlank { currentClass }
+                            usageTotals.merge(nowPkg, 1L) { a, b -> (a + b).coerceAtMost(86_400L) }
+                        } else if (nowPkg != currentPackage) {
+                            if (currentPackage.isNotBlank() && sessionStart > 0L) {
+                                snapshotToCommit = Triple(currentPackage, sessionStart, now)
+                            }
+                            currentPackage = nowPkg
+                            currentClass = nowCls
+                            if (nowPkg.isNotBlank()) {
+                                sessionStart = now
+                                saveSessionState(currentPackage, sessionStart, SystemClock.elapsedRealtime())
+                                if (MindfulLaunchManager.isMindfulApp(nowPkg)) {
+                                    newlyEnteredMindfulPkg = nowPkg
+                                }
+                            } else {
+                                sessionStart = 0L
+                                clearSessionState()
+                            }
                         }
                     }
 
-                    // UPDATE UI
+                    snapshotToCommit?.let { snap ->
+                        serviceScope.launch(Dispatchers.IO) {
+                            persistSessionToDb(
+                                snap.first,
+                                snap.second,
+                                snap.third
+                            )
+                        }
+                    }
+
+                    tickCounter++
+                    if (newlyEnteredMindfulPkg != null || tickCounter >= SYSTEM_RECONCILE_INTERVAL_TICKS) {
+                        tickCounter = 0
+                        val pkgToSync = newlyEnteredMindfulPkg ?: nowPkg
+                        if (pkgToSync.isNotBlank() && MindfulLaunchManager.isMindfulApp(pkgToSync)) {
+                            serviceScope.launch(Dispatchers.IO) {
+                                val dayStart = startOfDayMillis(now)
+                                val sysMs = ScreenUsageHelper.fetchUsageInMs(
+                                    usageStats,
+                                    dayStart,
+                                    System.currentTimeMillis(),
+                                    pkgToSync
+                                )[pkgToSync] ?: 0L
+                                val sysSecs = (sysMs / 1000L).coerceIn(0L, 86_400L)
+                                if (sysSecs > 0L) {
+                                    usageTotals[pkgToSync] = sysSecs
+                                }
+                            }
+                        }
+                    }
+
+                    accessibilityTickCounter++
+                    if (accessibilityTickCounter >= ACCESSIBILITY_CHECK_INTERVAL_TICKS) {
+                        accessibilityTickCounter = 0
+                        serviceScope.launch(Dispatchers.IO) {
+                            com.gratus.antaraal.util.NotificationHelper.verifyAccessibilityIntegrity(this@OverlayService)
+                        }
+                    }
+
                     withContext(Dispatchers.Main) {
-                        val show = com.gratus.antaraal.util.MindfulLaunchManager.isMindfulApp(nowPkg)
+                        val show = nowPkg.isNotBlank() &&
+                                nowPkg != packageName &&
+                                MindfulLaunchManager.isMindfulApp(nowPkg)
                         bubbleView.isVisible = show
                         if (show) {
                             val tv = bubbleView.findViewById<TextView>(R.id.bubbleText)
@@ -411,61 +570,94 @@ class OverlayService : Service() {
                     delay(1000)
                 }
             } finally {
-                // 🔁 Always flush the last session if cancelled (even without onDestroy)
-                val now = System.currentTimeMillis()
-                val durationSec = ((now - sessionStart) / 1000).toInt()
-                if (durationSec > 0 && currentPackage.isNotBlank()) {
-                    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                        .format(System.currentTimeMillis())
-
-                    dao.ensureAppRow(AppEntity(currentPackage, currentPackage))
-                    dao.upsertDaily(currentPackage, today, durationSec)
+                val snapshot = takeActiveSessionSnapshot(System.currentTimeMillis())
+                if (snapshot != null) {
                     withContext(Dispatchers.IO) {
-                        dao.checkpointDb(androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)"))
+                        persistSessionToDb(snapshot.first, snapshot.second, snapshot.third)
+                        dao.checkpointDb(SimpleSQLiteQuery("PRAGMA wal_checkpoint(FULL)"))
                     }
                 }
             }
         }
     }
 
-    private fun getForegroundPackageOptimized(
+    /**
+     * Tracks (packageName, className) pairs across ACTIVITY_RESUMED and ACTIVITY_PAUSED events so:
+     * 1. Intra-package activity transitions don't falsely drop foreground state.
+     * 2. Exiting an app (or getting dismissed by MindfulLaunchActivity to a launcher that emits no
+     *    fresh RESUMED event) immediately detects ACTIVITY_PAUSED and stops ticking.
+     * 3. Long passive sessions (>60s watching video with 0 events) preserve [lastKnownPkg].
+     */
+    private fun getForegroundComponentOptimized(
         usm: UsageStatsManager,
-        lastKnown: String
-    ): String {
+        lastKnownPkg: String,
+        lastKnownCls: String
+    ): Pair<String, String> {
         val end = System.currentTimeMillis()
-        val begin = end - 60_000L // Look back 60s
+        val begin = end - 60_000L
 
         val events = usm.queryEvents(begin, end)
         val event = UsageEvents.Event()
 
-        var latestTimeStamp = 0L
-        var latestPackage = ""
+        val resumedTs = HashMap<String, Long>()
+        val pausedTs = HashMap<String, Long>()
+        val componentToPkg = HashMap<String, String>()
+        val componentToCls = HashMap<String, String>()
 
-        // 1. Search for the absolute latest MOVE_TO_FOREGROUND event
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                if (event.timeStamp > latestTimeStamp) {
-                    latestTimeStamp = event.timeStamp
-                    latestPackage = event.packageName
+            val pkg = event.packageName ?: continue
+            val cls = event.className ?: ""
+            val key = "$pkg/$cls"
+
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    val prev = resumedTs[key] ?: 0L
+                    if (event.timeStamp >= prev) {
+                        resumedTs[key] = event.timeStamp
+                        componentToPkg[key] = pkg
+                        componentToCls[key] = cls
+                    }
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED -> {
+                    val prev = pausedTs[key] ?: 0L
+                    if (event.timeStamp >= prev) {
+                        pausedTs[key] = event.timeStamp
+                    }
                 }
             }
         }
 
-        // 2. DECISION LOGIC:
-        return if (latestPackage.isNotBlank()) {
-            // We found a new event, that's definitely the app.
-            latestPackage
-        } else {
-            // We found NO events in the last 60 seconds.
-            // This means the user is either:
-            // A) Still looking at the 'lastKnown' app (e.g. watching video)
-            // B) On the home screen (which sometimes doesn't send events in some launchers)
-
-            // If screen is ON (checked in the loop), we assume they are still
-            // in the last known package.
-            lastKnown
+        // Find the most recently resumed component that has NOT been subsequently paused
+        var activeKey: String? = null
+        var activeTs = 0L
+        for ((key, rTs) in resumedTs) {
+            val pTs = pausedTs[key] ?: 0L
+            if (rTs >= pTs && rTs > activeTs) {
+                activeTs = rTs
+                activeKey = key
+            }
         }
+
+        if (activeKey != null) {
+            return (componentToPkg[activeKey] ?: "") to (componentToCls[activeKey] ?: "")
+        }
+
+        // No currently unpaused component resumed in the last 60s:
+        // Check if our lastKnown component explicitly paused in the last 60s.
+        if (lastKnownPkg.isNotBlank()) {
+            val lastKey = "$lastKnownPkg/$lastKnownCls"
+            val wasExplicitlyPaused = if (lastKnownCls.isNotBlank()) {
+                (pausedTs[lastKey] ?: 0L) > (resumedTs[lastKey] ?: 0L)
+            } else {
+                pausedTs.keys.any { it.startsWith("$lastKnownPkg/") }
+            }
+            if (wasExplicitlyPaused) {
+                return "" to ""
+            }
+        }
+
+        return lastKnownPkg to lastKnownCls
     }
 
     private fun formatHMS(totalSecs: Long): String {
@@ -476,7 +668,7 @@ class OverlayService : Service() {
     }
 
     private fun createNotificationChannelIfNeeded() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 "overlay",
                 "UsagePeek Overlay",
@@ -488,31 +680,29 @@ class OverlayService : Service() {
 
     override fun onStartCommand(i: Intent?, f: Int, s: Int) = START_STICKY
 
-
     override fun onDestroy() {
         _isRunning.value = false
-        val now    = System.currentTimeMillis()
-        val durationSec = ((now - sessionStart) / 1000).toInt()
-        if (durationSec > 0 && currentPackage.isNotBlank()) {
-            runBlocking {
-                val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                    .format(System.currentTimeMillis())
-
-                dao.upsertDaily(currentPackage, today, durationSec)
+        val snapshot = takeActiveSessionSnapshot(System.currentTimeMillis())
+        if (snapshot != null) {
+            runBlocking(Dispatchers.IO) {
+                persistSessionToDb(snapshot.first, snapshot.second, snapshot.third)
             }
         }
 
-        // IMPORTANT: clear persisted session state and mark overlay as inactive
-        clearSessionState() // remove session_pkg, session_start_wall, session_start_mono
         try {
-            val prefs = createDeviceProtectedStorageContext().getSharedPreferences("prefs", MODE_PRIVATE)
             prefs.edit().putBoolean("overlay_active", false).apply()
-        } catch (_: Exception) { /* ignore */ }
+        } catch (_: Exception) {
+        }
 
         super.onDestroy()
-        unregisterReceiver(screenReceiver)
-        windowManager.removeView(bubbleView)
+        try {
+            unregisterReceiver(systemEventReceiver)
+        } catch (_: Exception) {
+        }
+        try {
+            windowManager.removeView(bubbleView)
+        } catch (_: Exception) {
+        }
         serviceScope.cancel()
     }
-
 }

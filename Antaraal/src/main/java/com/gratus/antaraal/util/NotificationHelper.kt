@@ -20,6 +20,85 @@ object NotificationHelper {
 
     const val BLOCKER_GROUP_KEY = "com.gratus.antaraal.BLOCKER_GROUP"
     const val BLOCKER_SUMMARY_ID = 5000
+    const val ACCESSIBILITY_ALERT_ID = 5002
+    private const val ALERTS_CHANNEL_ID = "antaraal_alerts"
+
+    fun clearAccessibilityAlertNotification(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(ACCESSIBILITY_ALERT_ID)
+    }
+
+    fun verifyAccessibilityIntegrity(context: Context): Boolean {
+        val safeContext = context.createDeviceProtectedStorageContext()
+        if (!isPrefsInitialized) {
+            prefs = safeContext.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+        }
+
+        if (safeContext.isAccessibilityServiceEnabledForBlocker()) {
+            clearAccessibilityAlertNotification(safeContext)
+            return true
+        }
+
+        val mindfulEnabled = prefs.getBoolean("mindful_launch_enabled", false)
+        val hasActiveRoutines = runCatching {
+            com.gratus.antaraal.routine.Routines.getAll().any { it.isEnabled }
+        }.getOrDefault(false)
+
+        if (!mindfulEnabled && !hasActiveRoutines) {
+            return false
+        }
+
+        if (ActivityCompat.checkSelfPermission(
+                safeContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val manager =
+            safeContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            ALERTS_CHANNEL_ID,
+            "Antarāl Service Alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alerts when Accessibility permission required for Mindful Launch is disabled"
+        }
+        manager.createNotificationChannel(channel)
+
+        val settingsIntent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            safeContext,
+            ACCESSIBILITY_ALERT_ID,
+            settingsIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val message = if (mindfulEnabled) {
+            "Mindful Launch is paused because Accessibility was disabled. Tap to re-enable."
+        } else {
+            "Please re-enable Antarāl's Accessibility Service for active routines to work."
+        }
+
+        val notification = NotificationCompat.Builder(safeContext, ALERTS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle("Antarāl Accessibility Disabled")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(safeContext).notify(ACCESSIBILITY_ALERT_ID, notification)
+        } catch (_: SecurityException) {
+        }
+        return false
+    }
 
     fun Context.createNotificationChannel() {
         val notificationManager =

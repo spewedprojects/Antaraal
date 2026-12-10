@@ -15,14 +15,25 @@ import com.gratus.antaraal.R
 
 
 fun Context.isAccessibilityServiceEnabledForBlocker(): Boolean {
-    val accessibilityServiceName = "$packageName/$packageName.accessibility.BlockerService"
-    val serviceNameUncommon = "$packageName/.accessibility.BlockerService"
-    val enabledServices = Settings.Secure.getString(
-        contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    val accessibilityEnabled = try {
+        Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+    } catch (_: Exception) {
+        false
+    }
+    if (!accessibilityEnabled) return false
+
+    val expectedComponent = android.content.ComponentName(
+        packageName,
+        "$packageName.accessibility.BlockerService"
     )
-    return (enabledServices?.contains(accessibilityServiceName) == true) || (enabledServices?.contains(
-        serviceNameUncommon
-    ) == true)
+    val enabledServices = Settings.Secure.getString(
+        contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+
+    return enabledServices.split(':').any { entry ->
+        android.content.ComponentName.unflattenFromString(entry) == expectedComponent
+    }
 }
 
 fun Context.hasUsageStatsPermission(): Boolean {

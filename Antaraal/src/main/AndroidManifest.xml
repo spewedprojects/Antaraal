@@ -65,7 +65,9 @@
         <activity
             android:name=".MindfulLaunchActivity"
             android:excludeFromRecents="true"
-            android:exported="false" />
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="" />
 
         <service
             android:name=".accessibility.BlockerService"

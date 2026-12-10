@@ -60,7 +60,9 @@ fun HomeContent(
     blacklistedAppsCount: Int = 0,
     onNavigateToSettings: () -> Unit,
     onNavigateToUsage: () -> Unit,
-    onLongClickUsage: () -> Unit
+    onLongClickUsage: () -> Unit,
+    onBeforeDisableMindfulLaunch: () -> Boolean = { true },
+    onMindfulLaunchStateChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val usm = remember { context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager }
@@ -77,9 +79,32 @@ fun HomeContent(
         }
     }
     
-    // Track toggle state visually
-    var isMindfulLaunchEnabled by remember { 
-        mutableStateOf(prefs.getBoolean("mindful_launch_enabled", false)) 
+    // Track toggle state & live accessibility health so UI never shows false ACTIVE state
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isMindfulLaunchEnabled by remember {
+        mutableStateOf(prefs.getBoolean("mindful_launch_enabled", false))
+    }
+    var hasAccessibility by remember {
+        mutableStateOf(context.isAccessibilityServiceEnabledForBlocker())
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isMindfulLaunchEnabled = prefs.getBoolean("mindful_launch_enabled", false)
+                hasAccessibility = context.isAccessibilityServiceEnabledForBlocker()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000L)
+            hasAccessibility = context.isAccessibilityServiceEnabledForBlocker()
+            isMindfulLaunchEnabled = prefs.getBoolean("mindful_launch_enabled", false)
+        }
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
@@ -153,30 +178,26 @@ fun HomeContent(
         ) {
             Spacer(Modifier.height(4.dp))
 
+            val isEffectivelyActive = isMindfulLaunchEnabled && hasAccessibility
+            val isPausedMissingPermission = isMindfulLaunchEnabled && !hasAccessibility
+
             FocusHeader(
                 onSlideProgress = onSlideProgressChange,
-                isEnabled = isMindfulLaunchEnabled,
+                isEnabled = isEffectivelyActive,
+                isPausedMissingPermission = isPausedMissingPermission,
                 onClick = {
                     if (context.isAccessibilityServiceEnabledForBlocker()) {
-                        if (Settings.canDrawOverlays(context)) {
-                            val newState = !prefs.getBoolean("mindful_launch_enabled", false)
-                            prefs.edit { putBoolean("mindful_launch_enabled", newState) }
-                            isMindfulLaunchEnabled = newState
-                            
-                            val serviceIntent = Intent(context, OverlayService::class.java)
-                            if (newState) {
-                                context.startForegroundService(serviceIntent)
-                            } else {
-                                context.stopService(serviceIntent)
-                            }
-                        } else {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                "package:${context.packageName}".toUri()
-                            )
-                            context.startActivity(intent)
+                        hasAccessibility = true
+                        val currentlyEnabled = prefs.getBoolean("mindful_launch_enabled", false)
+                        if (currentlyEnabled && !onBeforeDisableMindfulLaunch()) {
+                            return@FocusHeader
                         }
+                        val newState = !currentlyEnabled
+                        prefs.edit { putBoolean("mindful_launch_enabled", newState) }
+                        isMindfulLaunchEnabled = newState
+                        onMindfulLaunchStateChanged(newState)
                     } else {
+                        hasAccessibility = false
                         onRequestAccessibility()
                     }
                 }
@@ -296,6 +317,7 @@ fun HomeContent(
 fun FocusHeader(
     onSlideProgress: (Float) -> Unit,
     isEnabled: Boolean,
+    isPausedMissingPermission: Boolean = false,
     onClick: () -> Unit
 ) {
     Column(
@@ -306,6 +328,7 @@ fun FocusHeader(
         HoldToFocusAnchor(
             onProgressChanged = onSlideProgress,
             isActive = isEnabled,
+            isPausedMissingPermission = isPausedMissingPermission,
             onTrigger = onClick
         )
 
@@ -321,6 +344,14 @@ fun FocusHeader(
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
+            if (isPausedMissingPermission) {
+                Text(
+                    text = "Paused — Accessibility permission disabled",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -329,15 +360,20 @@ fun FocusHeader(
 private fun HoldToFocusAnchor(
     onProgressChanged: (Float) -> Unit,
     isActive: Boolean,
+    isPausedMissingPermission: Boolean = false,
     onTrigger: () -> Unit
 ) {
     var isPressing by remember { mutableStateOf(false) }
     val progressAnim = remember { Animatable(0f) }
 
-    val activeColor = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+    val activeColor = when {
+        isPausedMissingPermission -> MaterialTheme.colorScheme.error
+        isActive -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val innerCoreColor by animateColorAsState(
-        targetValue = if (isPressing || isActive) activeColor.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = if (isPressing || isActive || isPausedMissingPermission) activeColor.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = tween(durationMillis = 100),
         label = "core_color"
     )
@@ -401,7 +437,7 @@ private fun HoldToFocusAnchor(
             drawArc(
                 color = activeColor,
                 startAngle = -90f,
-                sweepAngle = if (isActive && !isPressing) 360f else progressAnim.value * 360f,
+                sweepAngle = if ((isActive || isPausedMissingPermission) && !isPressing) 360f else progressAnim.value * 360f,
                 useCenter = false,
                 style = Stroke(width = ringStrokeWidth, cap = StrokeCap.Round)
             )
@@ -419,19 +455,24 @@ private fun HoldToFocusAnchor(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Waves,
+                    imageVector = if (isPausedMissingPermission) Icons.Rounded.Warning else Icons.Filled.Waves,
                     contentDescription = null,
                     modifier = Modifier.size(26.dp),
-                    tint = if (isPressing || isActive) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (isPressing || isActive || isPausedMissingPermission) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (isActive) "ACTIVE" else if (isPressing) "HOLDING..." else "HOLD TO START",
+                    text = when {
+                        isPressing -> "HOLDING..."
+                        isPausedMissingPermission -> "HOLD TO FIX"
+                        isActive -> "ACTIVE"
+                        else -> "HOLD TO START"
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.5.sp
                     ),
-                    color = if (isPressing || isActive) activeColor else MaterialTheme.colorScheme.onSurface
+                    color = if (isPressing || isActive || isPausedMissingPermission) activeColor else MaterialTheme.colorScheme.onSurface
                 )
             }
         }

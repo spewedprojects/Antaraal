@@ -282,13 +282,15 @@ object ScreenUsageHelper {
                 val dbTotals = dao.totalsForDate(dateStr).associateBy { it.packageName }
                 
                 for ((pkg, sysMs) in systemUsageMap) {
-                    val sysSec = (sysMs / 1000).toInt()
+                    val sysSec = (sysMs / 1000).toInt().coerceIn(0, 86_400)
                     if (sysSec <= 0) continue
                     
                     val dbRow = dbTotals[pkg]
                     dao.ensureAppRow(AppEntity(pkg, pkg))
                     if (dbRow != null) {
-                        if (sysSec > dbRow.seconds) {
+                        // For today (i == 0), system events are unpruned ground truth; overwrite to heal any drift.
+                        // For past days (i > 0), only increase so OS-pruned events never erase cached history.
+                        if (i == 0 || sysSec > dbRow.seconds) {
                             dao.updateSeconds(pkg, dateStr, sysSec)
                         }
                     } else {

@@ -18,24 +18,15 @@ class AntaraalWorker(context: Context, params: WorkerParameters): Worker(context
     override fun doWork(): Result {
         val safeContext = applicationContext.createDeviceProtectedStorageContext()
 
-        val prefs = safeContext.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-
-
-        if (!safeContext.isAccessibilityServiceEnabledForBlocker()) {
-            sendInstantNotification(
-                safeContext,
-                channelId = "reef_alerts",
-                channelName = "Antaraal Alerts",
-                title = "Antaraal Accessibility Disabled",
-                message = "Please re-enable Antaraal's Accessibility Service for proper functionality."
-            )
-            return Result.success()
-        }
-
         if (!isPrefsInitialized) {
             com.gratus.antaraal.util.prefs =
                 safeContext.getSharedPreferences("prefs", Context.MODE_PRIVATE)
         }
+
+        if (!NotificationHelper.verifyAccessibilityIntegrity(safeContext)) {
+            return Result.success()
+        }
+
         RoutineSessionManager.evaluateAndSync(safeContext)
         NotificationHelper.syncRoutineNotification(safeContext)
 

@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.gratus.antaraal.R
 import com.gratus.antaraal.AboutActivity
+import com.gratus.antaraal.util.AppLockManager
+import com.gratus.antaraal.util.MindfulLaunchManager
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
 import com.gratus.usagepeek.DatabaseExporter
@@ -45,10 +47,34 @@ fun MainSettingsContent(
     onNavigateToWebsiteBlocklist: () -> Unit
 ) {
     val context = LocalContext.current
-    var enableOverlay by remember { mutableStateOf(prefs.getBoolean("enable_overlay", false)) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var enableOverlay by remember {
+        mutableStateOf(prefs.getBoolean("enable_overlay", false) && Settings.canDrawOverlays(context))
+    }
+    var appLockEnabled by remember { mutableStateOf(AppLockManager.isLockEnabled()) }
+    var hasAppLockPasscode by remember { mutableStateOf(AppLockManager.hasPasscode()) }
+    var appLockType by remember { mutableStateOf(AppLockManager.getLockType()) }
+
+    var showSetupAppLockDialog by remember { mutableStateOf(false) }
+    var pendingVerifiedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                enableOverlay =
+                    prefs.getBoolean("enable_overlay", false) && Settings.canDrawOverlays(context)
+                appLockEnabled = AppLockManager.isLockEnabled()
+                hasAppLockPasscode = AppLockManager.hasPasscode()
+                appLockType = AppLockManager.getLockType()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val isPerAppLanguageSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val topGroupSize = if (isPerAppLanguageSupported) 2 else 1
+    val showChangePasscodeRow = hasAppLockPasscode
+    val topGroupSize = 2 + (if (showChangePasscodeRow) 1 else 0) + (if (isPerAppLanguageSupported) 1 else 0)
 
     val menuItems = listOf(
         SettingsMenuActionItem(
@@ -146,9 +172,111 @@ fun MainSettingsContent(
             }
         }
 
+        item {
+            SettingsCard(index = 1, listSize = topGroupSize) {
+                val typeText = if (appLockType == AppLockManager.LockType.PIN) "Numeric PIN" else "Alphanumeric"
+                val handleToggleAppLock: (Boolean) -> Unit = { targetEnabled ->
+                    if (targetEnabled) {
+                        if (!hasAppLockPasscode) {
+                            showSetupAppLockDialog = true
+                        } else {
+                            AppLockManager.setLockEnabled(true)
+                            appLockEnabled = true
+                        }
+                    } else {
+                        if (MindfulLaunchManager.isEnabled()) {
+                            // Already passed 10x20s challenge to reach Settings while Mindful Launch is active
+                            AppLockManager.setLockEnabled(false)
+                            appLockEnabled = false
+                        } else {
+                            pendingVerifiedAction = {
+                                AppLockManager.setLockEnabled(false)
+                                appLockEnabled = false
+                            }
+                        }
+                    }
+                }
+
+                ListItem(
+                    modifier = Modifier
+                        .clickable { handleToggleAppLock(!appLockEnabled) }
+                        .padding(4.dp),
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    },
+                    headlineContent = {
+                        Text(
+                            text = "App Lock",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            text = if (appLockEnabled) {
+                                "Active ($typeText • 10 entries × 20s when Mindful Launch is on)"
+                            } else {
+                                "Require entering a PIN or passcode 10 times (20s apart) to open Antarāl while Mindful Launch is active."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = appLockEnabled,
+                            onCheckedChange = { handleToggleAppLock(it) }
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
+        }
+
+        if (showChangePasscodeRow) {
+            item {
+                SettingsCard(index = 2, listSize = topGroupSize) {
+                    val codeKind = if (appLockType == AppLockManager.LockType.PIN) "PIN" else "Passcode"
+                    ListItem(
+                        modifier = Modifier
+                            .clickable {
+                                if (MindfulLaunchManager.isEnabled()) {
+                                    showSetupAppLockDialog = true
+                                } else {
+                                    pendingVerifiedAction = { showSetupAppLockDialog = true }
+                                }
+                            }
+                            .padding(4.dp),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Rounded.Password,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = "Change App Lock Code",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = "Current mode: $codeKind (switch between PIN and Alphanumeric anytime)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                    )
+                }
+            }
+        }
+
         if (isPerAppLanguageSupported) {
             item {
-                SettingsCard(index = 1, listSize = topGroupSize) {
+                SettingsCard(index = if (showChangePasscodeRow) 3 else 2, listSize = topGroupSize) {
                     ListItem(
                         modifier = Modifier
                             .clickable {
@@ -226,6 +354,30 @@ fun MainSettingsContent(
 //            Spacer(modifier = Modifier.height(16.dp))
 //            DonateButton()
 //        }
+    }
+
+    if (showSetupAppLockDialog) {
+        AppLockSetupDialog(
+            initialType = appLockType,
+            onDismiss = { showSetupAppLockDialog = false },
+            onPasscodeSaved = {
+                showSetupAppLockDialog = false
+                hasAppLockPasscode = AppLockManager.hasPasscode()
+                appLockEnabled = AppLockManager.isLockEnabled()
+                appLockType = AppLockManager.getLockType()
+            }
+        )
+    }
+
+    pendingVerifiedAction?.let { action ->
+        SinglePasscodeVerifyDialog(
+            title = "Verify App Lock",
+            onDismiss = { pendingVerifiedAction = null },
+            onVerified = {
+                pendingVerifiedAction = null
+                action()
+            }
+        )
     }
 }
 

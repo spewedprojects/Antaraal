@@ -9,8 +9,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.*
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,32 +50,103 @@ import kotlin.time.Duration.Companion.milliseconds
 @SuppressLint("CustomSplashScreen")
 class MindfulLaunchActivity: ComponentActivity() {
 
+    private var targetPackageState by mutableStateOf("")
+    private var launchNonce by mutableLongStateOf(0L)
+
+    companion object {
+        @Volatile
+        var activeTargetPackage: String? = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
-        val targetPackage = intent.getStringExtra("target_package") ?: ""
-        if (targetPackage.isBlank()) {
+        val initialPkg = intent?.getStringExtra("target_package") ?: ""
+        if (initialPkg.isBlank()) {
             finish()
             return
         }
+        targetPackageState = initialPkg
+        launchNonce = SystemClock.elapsedRealtime()
 
         setContent {
-            AntaraalTheme {
+            val isDark = isSystemInDarkTheme()
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                )
+            }
+
+            AntaraalTheme(darkTheme = isDark) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MindfulLaunchScreen(
-                        targetPackage = targetPackage,
-                        onFinished = { finish() }
-                    )
+                    key(targetPackageState, launchNonce) {
+                        MindfulLaunchScreen(
+                            targetPackage = targetPackageState,
+                            onFinished = { finish() }
+                        )
+                    }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val newPkg = intent.getStringExtra("target_package") ?: ""
+        if (newPkg.isNotBlank() && newPkg != targetPackageState) {
+            targetPackageState = newPkg
+            activeTargetPackage = newPkg
+            launchNonce = SystemClock.elapsedRealtime()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (targetPackageState.isNotBlank()) {
+            activeTargetPackage = targetPackageState
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (activeTargetPackage == targetPackageState) {
+            activeTargetPackage = null
+        }
+        if (!isChangingConfigurations) {
+            finish()
+        }
+    }
+
+    override fun onDestroy() {
+        if (activeTargetPackage == targetPackageState) {
+            activeTargetPackage = null
+        }
+        super.onDestroy()
+    }
 }
 
 enum class LaunchPhase {
+    TIME_BLOCKED,
     LIMIT_REACHED,
     COUNTDOWN,
     DURATION_PICKER
@@ -101,20 +175,21 @@ fun MindfulLaunchScreen(
         appInfo?.loadIcon(packageManager)?.let { drawableToBitmap(it) }
     }
 
-    val warningMessage = remember {
-        val msg = MindfulLaunchManager.getWarningMessage()
-        msg.ifBlank {
-            "Take a deep breath.\nDo you really need to open this app right now?"
-        }
+    val warningMessage = remember(targetPackage) {
+        MindfulLaunchManager.getEffectiveWarningMessage(targetPackage)
     }
     val totalCountdownSeconds = remember { MindfulLaunchManager.getDurationSeconds() }
 
-    var phase by remember {
+    var activeHardBlock by remember(targetPackage) {
+        mutableStateOf(MindfulLaunchManager.getActiveHardBlock(targetPackage))
+    }
+
+    var phase by remember(targetPackage) {
         mutableStateOf(
-            if (MindfulLaunchManager.isLaunchLimitReached(targetPackage)) {
-                LaunchPhase.LIMIT_REACHED
-            } else {
-                LaunchPhase.COUNTDOWN
+            when {
+                activeHardBlock != null -> LaunchPhase.TIME_BLOCKED
+                MindfulLaunchManager.isLaunchLimitReached(targetPackage) -> LaunchPhase.LIMIT_REACHED
+                else -> LaunchPhase.COUNTDOWN
             }
         )
     }
@@ -135,6 +210,18 @@ fun MindfulLaunchScreen(
 
     BackHandler {
         sendHome()
+    }
+
+    LaunchedEffect(targetPackage, phase) {
+        while (phase != LaunchPhase.TIME_BLOCKED) {
+            val block = MindfulLaunchManager.getActiveHardBlock(targetPackage)
+            if (block != null) {
+                activeHardBlock = block
+                phase = LaunchPhase.TIME_BLOCKED
+                break
+            }
+            delay(1000L.milliseconds)
+        }
     }
 
     if (phase == LaunchPhase.COUNTDOWN) {
@@ -171,13 +258,13 @@ fun MindfulLaunchScreen(
                     )
                 )
             )
-            .padding(24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .navigationBarsPadding()
-                .statusBarsPadding(),
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -246,6 +333,70 @@ fun MindfulLaunchScreen(
                     label = "phase_transition"
                 ) { targetPhase ->
                     when (targetPhase) {
+                        LaunchPhase.TIME_BLOCKED -> {
+                            val formattedUnblockTime = remember(activeHardBlock) {
+                                val unblockMs = activeHardBlock?.unblockAtMs ?: return@remember ""
+                                val timeStr = android.text.format.DateFormat.getTimeFormat(context)
+                                    .format(java.util.Date(unblockMs))
+                                val nowCal = java.util.Calendar.getInstance()
+                                val targetCal = java.util.Calendar.getInstance().apply {
+                                    timeInMillis = unblockMs
+                                }
+                                val isDifferentDay =
+                                    nowCal.get(java.util.Calendar.YEAR) != targetCal.get(java.util.Calendar.YEAR) ||
+                                            nowCal.get(java.util.Calendar.DAY_OF_YEAR) != targetCal.get(java.util.Calendar.DAY_OF_YEAR)
+                                if (isDifferentDay) "$timeStr tomorrow" else timeStr
+                            }
+                            val titleText =
+                                if (activeHardBlock?.source == MindfulLaunchManager.HardBlockSource.APP_BLOCKED_UNTIL) {
+                                    "Blocked Until $formattedUnblockTime"
+                                } else {
+                                    "Scheduled Block Active"
+                                }
+                            val bodyText = if (formattedUnblockTime.isNotBlank()) {
+                                "This app is strictly locked until $formattedUnblockTime. Countdown unlocking is disabled during active block periods."
+                            } else {
+                                "This app is currently locked during a scheduled block period."
+                            }
+
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                                shape = RoundedCornerShape(28.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Blocked",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        text = titleText,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = bodyText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
                         LaunchPhase.LIMIT_REACHED -> {
                             Card(
                                 modifier = Modifier
@@ -428,6 +579,7 @@ fun MindfulLaunchScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when (phase) {
+                    LaunchPhase.TIME_BLOCKED,
                     LaunchPhase.LIMIT_REACHED -> {
                         Button(
                             onClick = { sendHome() },
@@ -463,6 +615,12 @@ fun MindfulLaunchScreen(
                     else -> {
                         Button(
                             onClick = {
+                                val block = MindfulLaunchManager.getActiveHardBlock(targetPackage)
+                                if (block != null) {
+                                    activeHardBlock = block
+                                    phase = LaunchPhase.TIME_BLOCKED
+                                    return@Button
+                                }
                                 MindfulLaunchManager.unlockApp(targetPackage, selectedMinutes)
                                 val launchIntent =
                                     packageManager.getLaunchIntentForPackage(targetPackage)

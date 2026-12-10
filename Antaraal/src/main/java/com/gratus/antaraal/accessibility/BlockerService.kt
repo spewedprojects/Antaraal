@@ -34,6 +34,8 @@ class BlockerService: AccessibilityService() {
     private val notificationManager by lazy { NotificationManagerCompat.from(this) }
 
     private var activeBrowserPackage: String? = null
+    private var lastInterceptedPkg: String? = null
+    private var lastInterceptTimeMs: Long = 0L
 
     private val screenReceiver = object: BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -124,6 +126,8 @@ class BlockerService: AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        isConnected.value = true
+        NotificationHelper.clearAccessibilityAlertNotification(this)
         configureService()
         createNotificationChannel()
         keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
@@ -218,8 +222,9 @@ class BlockerService: AccessibilityService() {
             }
         }
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            event.contentChangeTypes != AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                    event.contentChangeTypes != AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION)
         ) {
             handleAppBlockCheck(pkg)
         }
@@ -285,15 +290,30 @@ class BlockerService: AccessibilityService() {
     }
 
     private fun handleAppBlockCheck(pkg: String) {
-
-
         if (MindfulLaunchManager.isEnabled() && MindfulLaunchManager.isMindfulApp(pkg)) {
             if (!MindfulLaunchManager.isCurrentlyUnlocked(pkg)) {
+                if (MindfulLaunchActivity.activeTargetPackage == pkg) return
+
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (pkg == lastInterceptedPkg && (now - lastInterceptTimeMs) < INTERCEPT_COOLDOWN_MS) {
+                    return
+                }
+                lastInterceptedPkg = pkg
+                lastInterceptTimeMs = now
+
                 val intent = Intent(this, MindfulLaunchActivity::class.java).apply {
                     putExtra("target_package", pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    )
                 }
-                startActivity(intent)
+                try {
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Log.e("BlockerService", "Failed to start MindfulLaunchActivity for $pkg", e)
+                }
                 return
             }
         }
@@ -354,7 +374,14 @@ class BlockerService: AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        isConnected.value = false
+        NotificationHelper.verifyAccessibilityIntegrity(this)
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        isConnected.value = false
         super.onDestroy()
         unregisterReceiver(screenReceiver)
         handler.removeCallbacks(websiteLimitPollRunnable)
@@ -363,5 +390,7 @@ class BlockerService: AccessibilityService() {
 
     companion object {
         private const val ROUTINE_POLL_INTERVAL_MS = 30_000L
+        private const val INTERCEPT_COOLDOWN_MS = 800L
+        val isConnected = kotlinx.coroutines.flow.MutableStateFlow(false)
     }
 }

@@ -47,7 +47,7 @@ class BootReceiver: BroadcastReceiver() {
     }
 
     private fun refreshServices(context: Context) {
-        if (context.isAccessibilityServiceEnabledForBlocker()) {
+        if (NotificationHelper.verifyAccessibilityIntegrity(context)) {
             val accessibilityIntent = Intent(context, BlockerService::class.java)
             try {
                 context.startService(accessibilityIntent)
@@ -56,7 +56,7 @@ class BootReceiver: BroadcastReceiver() {
             }
         }
 
-        if (prefs.getBoolean("mindful_launch_enabled", false) && android.provider.Settings.canDrawOverlays(context)) {
+        if (prefs.getBoolean("enable_overlay", false) && android.provider.Settings.canDrawOverlays(context)) {
             val serviceIntent = Intent(context, com.gratus.usagepeek.OverlayService::class.java)
             context.startForegroundService(serviceIntent)
         }

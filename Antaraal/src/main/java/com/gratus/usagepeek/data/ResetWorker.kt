@@ -18,9 +18,11 @@
 
 package com.gratus.usagepeek.data
 
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.gratus.antaraal.util.ScreenUsageHelper
 
 
 class ResetWorker(
@@ -30,8 +32,10 @@ class ResetWorker(
 
     override suspend fun doWork(): Result {
         val dao = UsageDb.get(applicationContext).dao()
-        // just clear today’s in-memory map; DB keeps history.
-        // nothing to do here yet
+        val usm = applicationContext.getSystemService(UsageStatsManager::class.java)
+        if (usm != null) {
+            ScreenUsageHelper.syncUsageHistory(applicationContext, usm, dao)
+        }
         return Result.success()
     }
 }

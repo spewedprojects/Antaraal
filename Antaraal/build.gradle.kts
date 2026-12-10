@@ -9,14 +9,16 @@ plugins {
 
 android {
     namespace = "com.gratus.antaraal"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.gratus.antaraal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.1"
+        versionCode = 6
+        versionName = "1.5.0"
 
         resValue(
             type = "string",
