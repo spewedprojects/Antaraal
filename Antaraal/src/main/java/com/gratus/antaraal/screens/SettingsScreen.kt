@@ -24,7 +24,8 @@ fun SettingsContent(
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP &&
-                currentScreen == SettingsScreenRoute.MindfulLaunch &&
+                (currentScreen == SettingsScreenRoute.MindfulLaunch ||
+                    currentScreen == SettingsScreenRoute.MindfulLaunchApps) &&
                 AppLockManager.shouldRequireChallenge()
             ) {
                 currentScreen = SettingsScreenRoute.Main

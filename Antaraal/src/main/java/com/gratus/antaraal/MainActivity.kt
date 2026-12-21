@@ -14,14 +14,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.edit
+import androidx.core.view.WindowCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -89,7 +96,6 @@ class MainActivity: ComponentActivity() {
             }
 
             AntaraalTheme {
-                Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.surface
@@ -312,19 +318,44 @@ class MainActivity: ComponentActivity() {
                 }
 
                 pendingLockedAction?.let { activeChallenge ->
-                    key(activeChallenge, lockResetNonce) {
-                        AppLockGateScreen(
-                            actionDescription = activeChallenge.actionDescription,
-                            onCancel = {
-                                pendingLockedAction = null
-                            },
-                            onUnlocked = {
-                                pendingLockedAction = null
-                                activeChallenge.onVerified()
-                            }
-                        )
+                    val focusManager = LocalFocusManager.current
+                    LaunchedEffect(activeChallenge) {
+                        focusManager.clearFocus(force = true)
                     }
-                }
+                    Dialog(
+                        onDismissRequest = {
+                            pendingLockedAction = null
+                        },
+                        properties = DialogProperties(
+                            dismissOnBackPress = true,
+                            dismissOnClickOutside = false,
+                            usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false,
+                            windowTitle = "App Lock"
+                        )
+                    ) {
+                        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+                        val isDark = isSystemInDarkTheme()
+                        SideEffect {
+                            dialogWindow?.let { window ->
+                                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                                controller.isAppearanceLightStatusBars = !isDark
+                                controller.isAppearanceLightNavigationBars = !isDark
+                            }
+                        }
+                        key(activeChallenge, lockResetNonce) {
+                            AppLockGateScreen(
+                                actionDescription = activeChallenge.actionDescription,
+                                onCancel = {
+                                    pendingLockedAction = null
+                                },
+                                onUnlocked = {
+                                    pendingLockedAction = null
+                                    activeChallenge.onVerified()
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

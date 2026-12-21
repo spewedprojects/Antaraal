@@ -49,6 +49,7 @@ import com.gratus.antaraal.util.AppLockManager
 import com.gratus.antaraal.util.MindfulLaunchManager
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -576,7 +577,9 @@ sealed class AllowedAppsState {
 class MindfulLaunchAppsViewModel(
     private val launcherApps: LauncherApps,
     private val packageManager: PackageManager,
-    private val currentPackageName: String
+    private val currentPackageName: String,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val appsLoader: (suspend () -> List<BlacklistedApp>)? = null
 ) : ViewModel() {
 
     private val _uiState = mutableStateOf<AllowedAppsState>(AllowedAppsState.Loading)
@@ -598,7 +601,15 @@ class MindfulLaunchAppsViewModel(
 
     private fun loadApps() {
         viewModelScope.launch {
-            val apps = withContext(Dispatchers.IO) {
+            val apps = withContext(ioDispatcher) {
+                appsLoader?.invoke() ?: loadInstalledApps()
+            }
+            allApps = apps
+            updateFilteredList()
+        }
+    }
+
+    private fun loadInstalledApps(): List<BlacklistedApp> {
                 val profiles = launcherApps.profiles
                 val allAppsList = mutableListOf<BlacklistedApp>()
 
@@ -608,7 +619,9 @@ class MindfulLaunchAppsViewModel(
 
                     val profileSystemApps =
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                            launcherApps.getPreInstalledSystemPackages(userHandle)
+                            runCatching { launcherApps.getPreInstalledSystemPackages(userHandle) }
+                                .getOrNull()
+                                .orEmpty()
                                 .mapNotNull { pkg ->
                                     runCatching {
                                         packageManager.getApplicationInfo(pkg, 0)
@@ -642,11 +655,7 @@ class MindfulLaunchAppsViewModel(
                             }
                     allAppsList.addAll(combined)
                 }
-                allAppsList.sortedBy { it.label }
-            }
-            allApps = apps
-            updateFilteredList()
-        }
+        return allAppsList.sortedBy { it.label }
     }
 
     fun onSearchQueryChange(query: String) {
@@ -680,43 +689,27 @@ class MindfulLaunchAppsViewModel(
     }
 
     fun toggleApp(app: BlacklistedApp): Boolean {
-        if (app.isBlacklisted && MindfulLaunchManager.isAppStrictlyBlocked(app.packageName)) {
-            return false
-        }
-        val currentSet = MindfulLaunchManager.getMindfulApps().toMutableSet()
-        if (app.isBlacklisted) {
-            currentSet.remove(app.packageName)
-        } else {
-            currentSet.add(app.packageName)
-        }
-        MindfulLaunchManager.setMindfulApps(currentSet)
-
-        allApps = allApps.map {
-            if (it.packageName == app.packageName && it.user == app.user) {
-                it.copy(isBlacklisted = !it.isBlacklisted)
-            } else {
-                it
-            }
-        }
-        updateFilteredList()
-        return true
+        return setAppBlacklisted(app.packageName, !app.isBlacklisted)
     }
 
     fun removeApp(app: BlacklistedApp): Boolean {
-        if (!MindfulLaunchManager.isMindfulApp(app.packageName)) return true
-        if (MindfulLaunchManager.isAppStrictlyBlocked(app.packageName)) {
+        return setAppBlacklisted(app.packageName, blacklisted = false)
+    }
+
+    private fun setAppBlacklisted(packageName: String, blacklisted: Boolean): Boolean {
+        if (!blacklisted && MindfulLaunchManager.isAppStrictlyBlocked(packageName)) {
             return false
         }
         val currentSet = MindfulLaunchManager.getMindfulApps().toMutableSet()
-        currentSet.remove(app.packageName)
+        if (blacklisted) {
+            currentSet.add(packageName)
+        } else {
+            currentSet.remove(packageName)
+        }
         MindfulLaunchManager.setMindfulApps(currentSet)
 
         allApps = allApps.map {
-            if (it.packageName == app.packageName) {
-                it.copy(isBlacklisted = false)
-            } else {
-                it
-            }
+            if (it.packageName == packageName) it.copy(isBlacklisted = blacklisted) else it
         }
         updateFilteredList()
         return true

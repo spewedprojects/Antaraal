@@ -26,7 +26,6 @@ import androidx.core.content.edit
 import com.gratus.antaraal.R
 import com.gratus.antaraal.AboutActivity
 import com.gratus.antaraal.util.AppLockManager
-import com.gratus.antaraal.util.MindfulLaunchManager
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
 import com.gratus.usagepeek.DatabaseExporter

@@ -17,7 +17,7 @@ android {
         applicationId = "com.gratus.antaraal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
+        versionCode = 8
         versionName = "1.7.0"
 
         resValue(
@@ -54,6 +54,10 @@ android {
 
     kotlin.compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     bundle {
@@ -105,4 +109,13 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core.ktx)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.lifecycle.runtime.testing)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
