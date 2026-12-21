@@ -44,7 +44,8 @@ fun MainSettingsContent(
     contentPadding: PaddingValues = PaddingValues(),
     onNavigate: (SettingsScreenRoute) -> Unit,
     onNavigateToRoutines: () -> Unit,
-    onNavigateToWebsiteBlocklist: () -> Unit
+    onNavigateToWebsiteBlocklist: () -> Unit,
+    onRequestUnlock: (String, () -> Unit) -> Unit = { _, onVerified -> onVerified() }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -93,7 +94,11 @@ fun MainSettingsContent(
             icon = Icons.Rounded.HourglassEmpty,
             title = stringResource(R.string.mindful_launch_settings),
             subtitle = stringResource(R.string.mindful_launch_subtitle),
-            onClick = { onNavigate(SettingsScreenRoute.MindfulLaunch) }
+            onClick = {
+                onRequestUnlock("open Mindful Launch settings") {
+                    onNavigate(SettingsScreenRoute.MindfulLaunch)
+                }
+            }
         ),
         SettingsMenuActionItem(
             icon = Icons.Rounded.Notifications,
@@ -184,10 +189,11 @@ fun MainSettingsContent(
                             appLockEnabled = true
                         }
                     } else {
-                        if (MindfulLaunchManager.isEnabled()) {
-                            // Already passed 10x20s challenge to reach Settings while Mindful Launch is active
-                            AppLockManager.setLockEnabled(false)
-                            appLockEnabled = false
+                        if (AppLockManager.shouldRequireChallenge()) {
+                            onRequestUnlock("disable App Lock") {
+                                AppLockManager.setLockEnabled(false)
+                                appLockEnabled = false
+                            }
                         } else {
                             pendingVerifiedAction = {
                                 AppLockManager.setLockEnabled(false)
@@ -217,9 +223,9 @@ fun MainSettingsContent(
                     supportingContent = {
                         Text(
                             text = if (appLockEnabled) {
-                                "Active ($typeText • 10 entries × 20s when Mindful Launch is on)"
+                                "Active ($typeText • 10×20s to deactivate, remove apps, or open Mindful Launch settings)"
                             } else {
-                                "Require entering a PIN or passcode 10 times (20s apart) to open Antarāl while Mindful Launch is active."
+                                "Require entering a PIN or passcode 10 times (20s apart) to deactivate Mindful Launch, remove selected apps, or open Mindful Launch settings while active."
                             },
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -242,8 +248,10 @@ fun MainSettingsContent(
                     ListItem(
                         modifier = Modifier
                             .clickable {
-                                if (MindfulLaunchManager.isEnabled()) {
-                                    showSetupAppLockDialog = true
+                                if (AppLockManager.shouldRequireChallenge()) {
+                                    onRequestUnlock("change the App Lock code") {
+                                        showSetupAppLockDialog = true
+                                    }
                                 } else {
                                     pendingVerifiedAction = { showSetupAppLockDialog = true }
                                 }

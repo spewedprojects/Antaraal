@@ -45,6 +45,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gratus.antaraal.R
+import com.gratus.antaraal.util.AppLockManager
 import com.gratus.antaraal.util.MindfulLaunchManager
 import com.gratus.antaraal.util.append
 import com.gratus.antaraal.util.prefs
@@ -701,6 +702,26 @@ class MindfulLaunchAppsViewModel(
         return true
     }
 
+    fun removeApp(app: BlacklistedApp): Boolean {
+        if (!MindfulLaunchManager.isMindfulApp(app.packageName)) return true
+        if (MindfulLaunchManager.isAppStrictlyBlocked(app.packageName)) {
+            return false
+        }
+        val currentSet = MindfulLaunchManager.getMindfulApps().toMutableSet()
+        currentSet.remove(app.packageName)
+        MindfulLaunchManager.setMindfulApps(currentSet)
+
+        allApps = allApps.map {
+            if (it.packageName == app.packageName) {
+                it.copy(isBlacklisted = false)
+            } else {
+                it
+            }
+        }
+        updateFilteredList()
+        return true
+    }
+
     fun updateAppMessage(pkg: String, message: String) {
         MindfulLaunchManager.setAppWarningMessage(pkg, message)
         val saved = MindfulLaunchManager.getAppWarningMessage(pkg)
@@ -728,7 +749,8 @@ class MindfulLaunchAppsViewModel(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MindfulLaunchAppsScreen(
-    onBackPressed: () -> Unit
+    onBackPressed: () -> Unit,
+    onRequestUnlock: (String, () -> Unit) -> Unit = { _, onVerified -> onVerified() }
 ) {
     BackHandler { onBackPressed() }
 
@@ -881,13 +903,29 @@ fun MindfulLaunchAppsScreen(
                                     index = index,
                                     listSize = uiState.apps.size,
                                     onToggle = {
-                                        val ok = viewModel.toggleApp(app)
-                                        if (!ok) {
-                                            Toast.makeText(
-                                                context,
-                                                "App is strictly locked until ${formatEpochTime(context, app.blockedUntilMs)}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                        if (app.isBlacklisted) {
+                                            if (MindfulLaunchManager.isAppStrictlyBlocked(app.packageName)) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "App is strictly locked until ${formatEpochTime(context, app.blockedUntilMs)}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else if (AppLockManager.shouldRequireChallenge()) {
+                                                onRequestUnlock("remove ${app.label} from Mindful Launch") {
+                                                    val ok = viewModel.removeApp(app)
+                                                    if (!ok) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "App is strictly locked until ${formatEpochTime(context, MindfulLaunchManager.getAppBlockedUntilMs(app.packageName))}",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            } else {
+                                                viewModel.removeApp(app)
+                                            }
+                                        } else {
+                                            viewModel.toggleApp(app)
                                         }
                                     },
                                     onConfigure = {

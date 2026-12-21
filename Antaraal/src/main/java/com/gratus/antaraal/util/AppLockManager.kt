@@ -27,10 +27,11 @@ object AppLockManager {
     }
 
     /**
-     * App opening remains zero-friction whenever Mindful Launch is OFF.
-     * The 10x20s lock gate engages only when Mindful Launch is ON.
+     * App opening and browsing remain zero-friction.
+     * The 10x20s lock challenge triggers only when App Lock is enabled AND Mindful Launch is active
+     * (deactivating Mindful Launch, removing selected apps, opening Mindful Launch settings, or weakening App Lock).
      */
-    fun shouldGateAppNow(): Boolean {
+    fun shouldRequireChallenge(): Boolean {
         return isLockEnabled() && MindfulLaunchManager.isEnabled()
     }
 

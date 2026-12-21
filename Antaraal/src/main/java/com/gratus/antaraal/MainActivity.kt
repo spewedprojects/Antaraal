@@ -35,6 +35,11 @@ import com.gratus.antaraal.ui.AntaraalTheme
 import com.gratus.antaraal.util.applyDefaults
 import com.gratus.antaraal.util.*
 
+private data class PendingLockedAction(
+    val actionDescription: String,
+    val onVerified: () -> Unit
+)
+
 class MainActivity: ComponentActivity() {
     private var hasCheckedPermissions = false
 
@@ -55,24 +60,22 @@ class MainActivity: ComponentActivity() {
             val showAccessibilityDialog = remember { mutableStateOf(false) }
 
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            var hasUnlockedChallengeThisSession by remember { mutableStateOf(false) }
-            var requireGateNow by remember { mutableStateOf(AppLockManager.shouldGateAppNow()) }
+            var pendingLockedAction by remember { mutableStateOf<PendingLockedAction?>(null) }
             var lockResetNonce by remember { mutableIntStateOf(0) }
+
+            val requestUnlock: (String, () -> Unit) -> Unit = { description, onVerified ->
+                if (AppLockManager.shouldRequireChallenge()) {
+                    pendingLockedAction = PendingLockedAction(description, onVerified)
+                    lockResetNonce++
+                } else {
+                    onVerified()
+                }
+            }
 
             DisposableEffect(lifecycleOwner) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    when (event) {
-                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
-                            if (!hasUnlockedChallengeThisSession) {
-                                requireGateNow = AppLockManager.shouldGateAppNow()
-                            }
-                        }
-                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                            hasUnlockedChallengeThisSession = false
-                            requireGateNow = AppLockManager.shouldGateAppNow()
-                            lockResetNonce++
-                        }
-                        else -> {}
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && pendingLockedAction != null) {
+                        lockResetNonce++
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -86,16 +89,7 @@ class MainActivity: ComponentActivity() {
             }
 
             AntaraalTheme {
-                if (requireGateNow && !hasUnlockedChallengeThisSession) {
-                    key(lockResetNonce) {
-                        AppLockGateScreen(
-                            onUnlocked = {
-                                hasUnlockedChallengeThisSession = true
-                                requireGateNow = false
-                            }
-                        )
-                    }
-                } else {
+                Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = MaterialTheme.colorScheme.surface
@@ -155,19 +149,10 @@ class MainActivity: ComponentActivity() {
                         }
                     ) {
                         composable<Screen.Home> {
-                            val guardProtectedAction: (() -> Unit) -> Unit = { action ->
-                                if (AppLockManager.shouldGateAppNow() && !hasUnlockedChallengeThisSession) {
-                                    requireGateNow = true
-                                    lockResetNonce++
-                                } else {
-                                    action()
-                                }
-                            }
-
                             HomeContent(
-                                onNavigateToRoutines = { guardProtectedAction { navController.navigate(Screen.Routines) } },
-                                onNavigateToBlacklist = { guardProtectedAction { navController.navigate(Screen.MindfulLaunchApps) } },
-                                onNavigateToWebsiteBlocklist = { guardProtectedAction { navController.navigate(Screen.WebsiteBlocklist) } },
+                                onNavigateToRoutines = { navController.navigate(Screen.Routines) },
+                                onNavigateToBlacklist = { navController.navigate(Screen.MindfulLaunchApps) },
+                                onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) },
                                 onNavigateToIntro = {
                                     startActivity(
                                         Intent(
@@ -180,27 +165,14 @@ class MainActivity: ComponentActivity() {
                                     showAccessibilityDialog.value = true
                                 },
                                 blacklistedAppsCount = MindfulLaunchManager.getMindfulApps().size,
-                                onNavigateToSettings = { guardProtectedAction { navController.navigate(Screen.Settings) } },
+                                onNavigateToSettings = { navController.navigate(Screen.Settings) },
                                 onNavigateToUsage = {
                                     navController.navigate(Screen.Usage)
                                 },
                                 onLongClickUsage = {
                                     startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
                                 },
-                                onBeforeDisableMindfulLaunch = {
-                                    if (AppLockManager.isLockEnabled() && !hasUnlockedChallengeThisSession) {
-                                        requireGateNow = true
-                                        lockResetNonce++
-                                        false
-                                    } else {
-                                        true
-                                    }
-                                },
-                                onMindfulLaunchStateChanged = { enabled ->
-                                    if (!enabled) {
-                                        requireGateNow = false
-                                    }
-                                }
+                                onRequestUnlock = requestUnlock
                             )
                         }
 
@@ -292,13 +264,17 @@ class MainActivity: ComponentActivity() {
                         }
 
                         composable<Screen.MindfulLaunchApps> {
-                            MindfulLaunchAppsScreen(onBackPressed = { navController.popBackStack() })
+                            MindfulLaunchAppsScreen(
+                                onBackPressed = { navController.popBackStack() },
+                                onRequestUnlock = requestUnlock
+                            )
                         }
 
                         composable<Screen.Settings> {
                             SettingsContent(
                                 onNavigateToRoutines = { navController.navigate(Screen.Routines) },
-                                onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) }
+                                onNavigateToWebsiteBlocklist = { navController.navigate(Screen.WebsiteBlocklist) },
+                                onRequestUnlock = requestUnlock
                             )
                         }
 
@@ -330,6 +306,21 @@ class MainActivity: ComponentActivity() {
                                 TextButton(onClick = { showAccessibilityDialog.value = false }) {
                                     Text(stringResource(R.string.cancel))
                                 }
+                            }
+                        )
+                    }
+                }
+
+                pendingLockedAction?.let { activeChallenge ->
+                    key(activeChallenge, lockResetNonce) {
+                        AppLockGateScreen(
+                            actionDescription = activeChallenge.actionDescription,
+                            onCancel = {
+                                pendingLockedAction = null
+                            },
+                            onUnlocked = {
+                                pendingLockedAction = null
+                                activeChallenge.onVerified()
                             }
                         )
                     }

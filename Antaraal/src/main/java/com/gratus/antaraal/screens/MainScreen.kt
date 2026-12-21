@@ -61,8 +61,7 @@ fun HomeContent(
     onNavigateToSettings: () -> Unit,
     onNavigateToUsage: () -> Unit,
     onLongClickUsage: () -> Unit,
-    onBeforeDisableMindfulLaunch: () -> Boolean = { true },
-    onMindfulLaunchStateChanged: (Boolean) -> Unit = {}
+    onRequestUnlock: (String, () -> Unit) -> Unit = { _, onVerified -> onVerified() }
 ) {
     val context = LocalContext.current
     val usm = remember { context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager }
@@ -189,13 +188,15 @@ fun HomeContent(
                     if (context.isAccessibilityServiceEnabledForBlocker()) {
                         hasAccessibility = true
                         val currentlyEnabled = prefs.getBoolean("mindful_launch_enabled", false)
-                        if (currentlyEnabled && !onBeforeDisableMindfulLaunch()) {
-                            return@FocusHeader
+                        if (currentlyEnabled) {
+                            onRequestUnlock("deactivate Mindful Launch") {
+                                prefs.edit { putBoolean("mindful_launch_enabled", false) }
+                                isMindfulLaunchEnabled = false
+                            }
+                        } else {
+                            prefs.edit { putBoolean("mindful_launch_enabled", true) }
+                            isMindfulLaunchEnabled = true
                         }
-                        val newState = !currentlyEnabled
-                        prefs.edit { putBoolean("mindful_launch_enabled", newState) }
-                        isMindfulLaunchEnabled = newState
-                        onMindfulLaunchStateChanged(newState)
                     } else {
                         hasAccessibility = false
                         onRequestAccessibility()

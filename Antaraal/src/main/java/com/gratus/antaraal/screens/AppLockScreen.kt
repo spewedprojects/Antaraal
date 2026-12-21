@@ -1,8 +1,11 @@
 package com.gratus.antaraal.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,8 +55,12 @@ private object DisabledPasteTextToolbar : TextToolbar {
 
 @Composable
 fun AppLockGateScreen(
+    actionDescription: String,
+    onCancel: () -> Unit,
     onUnlocked: () -> Unit
 ) {
+    BackHandler(onBack = onCancel)
+
     val context = LocalContext.current
     val lockType = remember { AppLockManager.getLockType() }
     val isPin = lockType == AppLockManager.LockType.PIN
@@ -120,7 +127,13 @@ fun AppLockGateScreen(
 
     CompositionLocalProvider(LocalTextToolbar provides DisabledPasteTextToolbar) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -151,7 +164,7 @@ fun AppLockGateScreen(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Antarāl Locked",
+                    text = "App Lock",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -160,7 +173,7 @@ fun AppLockGateScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Mindful Launch is active. Enter your $codeLabel ${AppLockManager.REQUIRED_UNLOCK_COUNT} times (${AppLockManager.COOLDOWN_SECONDS}s interval) to access settings.",
+                    text = "Enter your $codeLabel ${AppLockManager.REQUIRED_UNLOCK_COUNT} times (${AppLockManager.COOLDOWN_SECONDS}s interval) to $actionDescription.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -299,13 +312,19 @@ fun AppLockGateScreen(
                                 text = if (isCoolingDown) {
                                     "Wait ${cooldownSecondsLeft}s"
                                 } else if (completedEntries + 1 == AppLockManager.REQUIRED_UNLOCK_COUNT) {
-                                    "Verify Final Entry & Unlock"
+                                    "Verify Final Entry & Continue"
                                 } else {
                                     "Verify Entry (${completedEntries + 1}/${AppLockManager.REQUIRED_UNLOCK_COUNT})"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        TextButton(onClick = onCancel) {
+                            Text(text = stringResource(R.string.cancel))
                         }
                     }
                 }
@@ -344,7 +363,7 @@ fun AppLockSetupDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Requires 10 entries (20s apart) to open Antarāl while Mindful Launch is active. Zero friction when Mindful Launch is off.",
+                    text = "Requires 10 entries (20s apart) to deactivate Mindful Launch, remove selected apps, or open Mindful Launch settings while active. Opening the app stays zero friction.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

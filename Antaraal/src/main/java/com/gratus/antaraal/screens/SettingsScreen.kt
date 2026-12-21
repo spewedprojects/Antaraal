@@ -10,14 +10,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import com.gratus.antaraal.R
+import com.gratus.antaraal.util.AppLockManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
     onNavigateToRoutines: () -> Unit,
-    onNavigateToWebsiteBlocklist: () -> Unit
+    onNavigateToWebsiteBlocklist: () -> Unit,
+    onRequestUnlock: (String, () -> Unit) -> Unit = { _, onVerified -> onVerified() }
 ) {
     var currentScreen by remember { mutableStateOf<SettingsScreenRoute>(SettingsScreenRoute.Main) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP &&
+                currentScreen == SettingsScreenRoute.MindfulLaunch &&
+                AppLockManager.shouldRequireChallenge()
+            ) {
+                currentScreen = SettingsScreenRoute.Main
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val scrollBehavior =
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
@@ -68,7 +83,8 @@ fun SettingsContent(
                     contentPadding = paddingValues,
                     onNavigate = { currentScreen = it },
                     onNavigateToRoutines = onNavigateToRoutines,
-                    onNavigateToWebsiteBlocklist = onNavigateToWebsiteBlocklist
+                    onNavigateToWebsiteBlocklist = onNavigateToWebsiteBlocklist,
+                    onRequestUnlock = onRequestUnlock
                 )
 
                 // Pomodoro removed
@@ -83,7 +99,8 @@ fun SettingsContent(
                 )
 
                 SettingsScreenRoute.MindfulLaunchApps -> MindfulLaunchAppsScreen(
-                    onBackPressed = { currentScreen = SettingsScreenRoute.MindfulLaunch }
+                    onBackPressed = { currentScreen = SettingsScreenRoute.MindfulLaunch },
+                    onRequestUnlock = onRequestUnlock
                 )
             }
         }

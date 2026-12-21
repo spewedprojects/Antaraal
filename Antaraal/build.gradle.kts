@@ -16,9 +16,9 @@ android {
     defaultConfig {
         applicationId = "com.gratus.antaraal"
         minSdk = 26
-        targetSdk = 36
-        versionCode = 6
-        versionName = "1.5.0"
+        targetSdk = 37
+        versionCode = 7
+        versionName = "1.7.0"
 
         resValue(
             type = "string",
