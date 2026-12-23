@@ -189,7 +189,6 @@ object ScreenUsageHelper {
         dayStart: Long,
         dayEnd: Long,
         targetPackage: String? = null,
-        mindfulApps: Set<String> = emptySet(),
         myPackageName: String = ""
     ): FloatArray {
         val buckets = FloatArray(24)
@@ -203,7 +202,7 @@ object ScreenUsageHelper {
 
             while (usageEvents.hasNextEvent() && usageEvents.getNextEvent(event)) {
                 val packageName = event.packageName
-                if (packageName == myPackageName || mindfulApps.contains(packageName)) continue
+                if (packageName == myPackageName) continue
                 if (targetPackage != null && packageName != targetPackage) continue
 
                 val timestamp = event.timeStamp

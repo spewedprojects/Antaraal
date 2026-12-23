@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -141,6 +142,25 @@ class AppLockGateScreenTest {
 
         composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
+        assertTrue(cancelled)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h470dp-mdpi")
+    fun cancelButton_onCompactViewportIsScrollableAndClickable() {
+        var cancelled = false
+
+        composeRule.setContent {
+            AntaraalTheme(darkTheme = false) {
+                AppLockGateScreen(
+                    actionDescription = "disable App Lock",
+                    onCancel = { cancelled = true },
+                    onUnlocked = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         assertTrue(cancelled)
     }
 }

@@ -12,7 +12,6 @@ import androidx.lifecycle.viewModelScope
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
 import com.gratus.antaraal.util.ScreenUsageHelper
-import com.gratus.antaraal.util.MindfulLaunchManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -235,13 +234,11 @@ class AppUsageViewModel(
 
     private fun generateHourlyData(dayStart: Long, dayEnd: Long): List<Float> {
         return if (usageStatsManager != null) {
-            val mindfulApps = MindfulLaunchManager.getMindfulApps().toSet()
             ScreenUsageHelper.fetchHourlyScreenTime(
-                usageStatsManager, 
-                dayStart, 
-                dayEnd, 
+                usageStatsManager,
+                dayStart,
+                dayEnd,
                 targetPackage = null,
-                mindfulApps = mindfulApps,
                 myPackageName = packageName
             ).toList()
         } else {
@@ -280,7 +277,7 @@ class AppUsageViewModel(
  
             val usageMap = getUsageForDate(dateStr, startMillis, endMillis)
             val totalUsageMs = usageMap
-                .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
+                .filter { (pkg, _) -> pkg != packageName }
                 .values.sum()
  
             result.add(
@@ -320,7 +317,7 @@ class AppUsageViewModel(
 
     private fun processUsageMap(usageMap: Map<String, Long>): List<AppUsageStats> {
         return usageMap
-            .filter { it.value > 5000 && it.key != packageName && !MindfulLaunchManager.isMindfulApp(it.key) }
+            .filter { it.value > 5000 && it.key != packageName }
             .mapNotNull { (pkg, totalTime) ->
                 try {
                     if (packageManager.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
@@ -422,7 +419,7 @@ class AppUsageViewModel(
         }
         if (end <= start) return false
         val usage = getUsageForRange(start, end)
-            .filter { (pkg, _) -> pkg != packageName && !MindfulLaunchManager.isMindfulApp(pkg) }
+            .filter { (pkg, _) -> pkg != packageName }
         return usage.values.any { it > 0 }
     }
 

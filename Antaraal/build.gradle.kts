@@ -17,8 +17,8 @@ android {
         applicationId = "com.gratus.antaraal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.7.1"
 
         resValue(
             type = "string",
